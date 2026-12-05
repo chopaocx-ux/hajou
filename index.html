@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070910">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>破錠</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070910'/%3E%3Cpath d='M22 30 V22 a10 10 0 0 1 20 0 V30' fill='none' stroke='%23e8eef8' stroke-width='4' stroke-linecap='round'/%3E%3Crect x='16' y='28' width='32' height='24' rx='6' fill='%23d7e4ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="desk">
+    <div class="device" id="device">
+      <div class="bezel">
+        <span class="sidekey k1"></span>
+        <span class="sidekey k2"></span>
+        <span class="sidekey power"></span>
+        <div class="screen" id="screen">
+          <div class="wallpaper" id="wallpaper"></div>
+          <div class="bokeh" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="sheen" aria-hidden="true"></div>
+          <div class="vignette" aria-hidden="true"></div>
+          <canvas id="fx"></canvas>
+          <div class="cone" id="cone"></div>
+          <div class="shutter" id="shutter"></div>
+
+          <header id="stat_bar">
+            <div class="stat-left">
+              <span>5G</span>
+              <svg class="sig" viewBox="0 0 18 14" aria-hidden="true">
+                <rect x="0" y="9" width="3" height="5" rx=".5" fill="currentColor"/>
+                <rect x="5" y="6" width="3" height="8" rx=".5" fill="currentColor"/>
+                <rect x="10" y="3" width="3" height="11" rx=".5" fill="currentColor"/>
+                <rect x="15" y="0" width="3" height="14" rx=".5" fill="currentColor"/>
+              </svg>
+            </div>
+            <div class="stat-right">
+              <svg class="batt-ico" viewBox="0 0 28 14" aria-hidden="true">
+                <rect x=".8" y=".8" width="23" height="12.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+                <rect x="24.6" y="4" width="2.2" height="6" rx=".6" fill="currentColor"/>
+                <rect id="battFill" x="2.2" y="2.2" width="20" height="9.6" rx="1.4" fill="currentColor"/>
+              </svg>
+              <span id="battPct">84%</span>
+            </div>
+          </header>
+
+          <button id="clock_hero" type="button" aria-label="時計">
+            <div class="date" id="dateLabel">12月5日 土曜日</div>
+            <div class="time" id="timeLabel">13:42</div>
+          </button>
+
+          <div class="hud" id="hud">
+            <div class="hud-top">
+              <span id="genLabel">第1世代</span>
+              <span id="layerLabel">南京錠</span>
+              <span id="focusLabel">狙い 左ネジ</span>
+            </div>
+            <div class="hp" id="hp"><div id="hpFill"></div></div>
+            <div class="pips" id="pips"></div>
+            <div class="hud-bot">
+              <span id="forceLabel">0</span>
+              <span id="cpsLabel">0/秒</span>
+              <span id="comboLabel"></span>
+            </div>
+            <div class="buffs" id="buffs"></div>
+          </div>
+
+          <div class="combo-watermark" id="watermark"></div>
+
+          <button id="lock" type="button" aria-label="錠をこじ開ける"></button>
+          <div class="hint" id="hint">タップで叩く · 長押しでこじる</div>
+
+          <section id="notifs">
+            <div class="notifs-label">通知センター</div>
+            <div id="cards"></div>
+          </section>
+
+          <button id="flashlight" class="shortcut" type="button" aria-label="フラッシュライト">
+            <span class="cd"></span>
+            <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+              <path d="M24 6h16l6 14H18L24 6z"/>
+              <rect x="18" y="20" width="28" height="10" rx="2"/>
+              <rect x="22" y="30" width="20" height="26" rx="6"/>
+              <circle cx="32" cy="50" r="3.5" fill="#1a140c"/>
+            </svg>
+          </button>
+          <button id="camera" class="shortcut" type="button" aria-label="カメラ">
+            <span class="cd"></span>
+            <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+              <rect x="26" y="8" width="12" height="8" rx="2"/>
+              <rect x="8" y="16" width="48" height="36" rx="8"/>
+              <circle cx="32" cy="34" r="11" fill="#141820"/>
+              <circle cx="32" cy="34" r="5"/>
+            </svg>
+          </button>
+          <button id="toolsBtn" class="tool-btn" type="button"><span class="label">工具</span><span class="dot" id="dealDot" hidden></span></button>
+
+          <div class="scrim" id="scrim"></div>
+          <section class="sheet" id="sheet" aria-label="工具">
+            <div class="grab" id="grab"></div>
+            <header class="sheet-head">
+              <div>
+                <div class="brand">破錠</div>
+                <div class="tag">液晶は割らない。錠前だけ外す。</div>
+              </div>
+              <div class="sheet-force">
+                <b id="sheetForce">0</b>
+                <span id="sheetCps">0/秒</span>
+              </div>
+            </header>
+            <div class="tabs" id="tabs">
+              <button type="button" data-tab="tools" class="on">工具</button>
+              <button type="button" data-tab="up">強化</button>
+              <button type="button" data-tab="marks">痕</button>
+              <button type="button" data-tab="log">記録</button>
+            </div>
+            <div class="sheet-body" id="sheetBody"></div>
+            <footer class="sheet-foot" id="sheetFoot">
+              <button type="button" id="optSfx" class="on">音</button>
+              <button type="button" id="optShake" class="on">揺れ</button>
+              <button type="button" id="optHaptic" class="on">振動</button>
+              <button type="button" id="optErase">消去</button>
+            </footer>
+          </section>
+
+          <div id="toasts"></div>
+          <div id="floats"></div>
+          <div id="live" class="sr" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="desk-hint">Space こじる · F ライト · C カメラ · E 工具</div>
+  <noscript>このゲームには JavaScript が必要です。</noscript>
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/locks.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
