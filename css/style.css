@@ -28,6 +28,7 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
 .ui-target {
   position: relative;
   cursor: pointer;
+  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
 .ui-target .ui-hp {
@@ -270,6 +271,7 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   font-size: clamp(10px, 1.55cqh, 14px);
   letter-spacing: .04em;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 .stat-left, .stat-right {
   display: flex;
@@ -373,11 +375,12 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   top: 35.5%;
   width: 70%;
   height: 23%;
-  z-index: 6;
+  z-index: 8;
   border: 0;
   padding: 0;
   background: transparent;
   overflow: visible;
+  pointer-events: auto;
   --charge: 0;
 }
 #lock {
@@ -477,7 +480,9 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   flex-direction: column;
   justify-content: flex-end;
   gap: 6px;
+  pointer-events: none;
 }
+#cards { pointer-events: none; }
 .notifs-label {
   font-size: clamp(10px, 1.35cqh, 12px);
   letter-spacing: .14em;
@@ -567,7 +572,7 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   top: 85.6%;
   width: 28%;
   height: 7.2%;
-  z-index: 22;
+  z-index: 28;
   border-radius: 999px;
   border: 1px solid rgba(255,255,255,.2);
   background: rgba(20, 24, 34, .45);
@@ -588,6 +593,50 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   background: var(--gold);
 }
 .tool-btn:active { transform: scale(.97); }
+
+.opt-btn {
+  position: absolute;
+  top: calc(max(2%, env(safe-area-inset-top)) + 4.8%);
+  right: 3%;
+  z-index: 40;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.22);
+  background: rgba(12, 16, 24, .55);
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: .14em;
+  backdrop-filter: blur(10px);
+}
+.opt-btn:active { transform: scale(.97); }
+.opt-panel {
+  position: absolute;
+  top: calc(max(2%, env(safe-area-inset-top)) + 9%);
+  right: 3%;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 7.6em;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(16, 20, 30, .9);
+  border: 1px solid rgba(255,255,255,.16);
+  box-shadow: 0 12px 28px rgba(0,0,0,.35);
+  backdrop-filter: blur(16px);
+}
+.opt-panel[hidden] { display: none !important; }
+.opt-panel button {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255,255,255,.1);
+  color: #fff;
+  padding: 7px 8px;
+  font-size: 12px;
+  letter-spacing: .08em;
+}
+.opt-panel button.on { background: rgba(255,255,255,.28); }
 
 .scrim {
   display: none;

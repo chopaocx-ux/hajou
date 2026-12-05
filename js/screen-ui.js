@@ -10,13 +10,14 @@ window.HScreen = (function () {
     return null;
   }
 
-  function build(run, layerHp, defs) {
+  function build(run, layerHp, defs, opt) {
+    const fresh = !!(opt && opt.fresh);
     const sumW = defs.reduce((s, d) => s + d.w, 0) || 1;
     const pool = Math.max(40, layerHp * 0.38);
     parts = defs.map((d) => {
       const max = pool * (d.w / sumW);
-      const old = (run.ui && run.ui[d.id]) || null;
-      const broken = old && old.broken;
+      const old = fresh ? null : ((run.ui && run.ui[d.id]) || null);
+      const broken = !!(old && old.broken);
       const hp = broken ? 0 : (old && old.hp > 0 ? Math.min(old.hp, max) : max);
       return {
         id: d.id,
@@ -24,7 +25,7 @@ window.HScreen = (function () {
         el: d.el,
         max,
         hp: broken ? 0 : hp,
-        broken: !!broken,
+        broken,
       };
     });
     run.ui = {};
@@ -35,7 +36,14 @@ window.HScreen = (function () {
   }
 
   function restoreLayer(run, layerHp, defs) {
-    build(run, layerHp, defs);
+    (defs || []).forEach((d) => {
+      const node = d.el ? $(d.el) : null;
+      if (!node) return;
+      node.classList.remove("ui-gone", "ui-weak", "ui-jolt");
+      delete node.dataset.shattered;
+    });
+    if (run) run.ui = {};
+    build(run, layerHp, defs, { fresh: true });
   }
 
   function alive() {

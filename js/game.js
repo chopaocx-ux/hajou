@@ -3,6 +3,7 @@
   const D = window.HData;
   const UI = D.SCREEN_UI;
   const SAVE_KEY = "hajou-v1";
+  const SAVE_VER = 2;
   const COST_R = 1.15;
   const TUNE = {
     pryTime: 0.64,
@@ -66,6 +67,8 @@
   let lastTs = 0;
   let hiddenAt = 0;
   let eraseArm = 0;
+  let optOpen = false;
+  let saveBlocked = false;
   let saveT = 0;
   let hudT = 0;
   let shopT = 0;
@@ -238,12 +241,13 @@
 
   function weaponMul() {
     const w = weaponDef();
-    if (!w) return 1;
-    return w.pow * (fx.tool[w.id] || 1) * fx.cps;
+    if (!w || !(w.pow > 0)) return 1;
+    return w.pow * (fx.tool[w.id] || 1) * (fx.cps || 1);
   }
 
   function baseClick() {
-    return weaponMul() * fx.click * fx.global;
+    const n = weaponMul() * (fx.click || 1) * (fx.global || 1);
+    return n > 0 && isFinite(n) ? n : 1;
   }
 
   function weaponLabel() {
@@ -269,7 +273,9 @@
 
   function designedHp() {
     const m = mut();
-    return Math.max(8, D.BASE_HP[run.layer] * Math.pow(TUNE.genHp, run.gen) * m.hp * fx.hp);
+    const n = D.BASE_HP[run.layer] * Math.pow(TUNE.genHp, run.gen) * (m.hp || 1) * (fx.hp || 1);
+    if (!(n > 0) || !isFinite(n)) return Math.max(8, D.BASE_HP[run.layer] || 26);
+    return Math.max(8, n);
   }
 
   function retuneLayer() {
@@ -339,8 +345,48 @@
     });
     run.parts = parts;
     run.layerMax = total;
-    window.HScreen.build(run, total, UI);
+    window.HScreen.build(run, total, UI, { fresh: true });
     uiWipedLayer = false;
+  }
+
+  function hasLivingLock() {
+    return run.parts.some((p) => !p.broken && p.hp > 0);
+  }
+
+  function layerCleared() {
+    const name = layerTitle();
+    const type = layerDef().type;
+    addForce(run.layerMax * TUNE.layerBonus);
+    meta.codex[type] = (meta.codex[type] || 0) + 1;
+    meta.stats.layers++;
+    if (mut().id !== "none") meta.stats.mutaClears++;
+    const prevGen = run.gen;
+    run.layer++;
+    if (run.layer >= 12) {
+      run.layer = 0;
+      run.gen++;
+      if (run.gen > meta.stats.gen) meta.stats.gen = run.gen;
+    }
+    const info = { name, milestone: milestoneText(clearedCount()), genUp: run.gen > prevGen };
+    buildParts();
+    return info;
+  }
+
+  function salvageStuck() {
+    if (hasLivingLock() && lockEl.querySelector("svg")) return false;
+    let info = null;
+    if (!hasLivingLock() && run.parts.length) info = layerCleared();
+    if (!hasLivingLock()) buildParts();
+    mountLock();
+    window.HScreen.restoreLayer(run, run.layerMax, UI);
+    window.HScreen.setAim("lock");
+    if (info) {
+      announce(info.genUp ? "第" + (run.gen + 1) + "世代" : info.name, info.genUp ? "世代が進んだ" : "外れた");
+      toast(info.name + "が外れた");
+      if (info.milestone) toast(info.milestone);
+      save();
+    }
+    return true;
   }
 
   function addForce(n) {
@@ -359,10 +405,18 @@
     let guard = 0;
     while (left > 1e-6 && clears < maxClears && guard++ < 4000) {
       const t = targetPart();
-      if (!t) break;
-      if (!(t.hp > 0)) {
-        t.hp = 0;
-        t.broken = true;
+      if (!t || !(t.hp > 0)) {
+        if (t) {
+          t.hp = 0;
+          t.broken = true;
+        }
+        if (!hasLivingLock()) {
+          if (!run.parts.length) break;
+          info.push(layerCleared());
+          clears++;
+          continue;
+        }
+        if (!t) break;
         continue;
       }
       if (t.hp > left) {
@@ -372,27 +426,12 @@
         left -= t.hp;
         t.hp = 0;
         t.broken = true;
-        addForce(t.max * TUNE.partReward * fx.part);
+        addForce(t.max * TUNE.partReward * (fx.part || 1));
         breaks.push(t);
         meta.stats.parts++;
-        if (!run.parts.some((p) => !p.broken)) {
-          const name = layerTitle();
-          const type = layerDef().type;
-          addForce(run.layerMax * TUNE.layerBonus);
-          meta.codex[type] = (meta.codex[type] || 0) + 1;
-          meta.stats.layers++;
-          if (mut().id !== "none") meta.stats.mutaClears++;
-          const prevGen = run.gen;
-          run.layer++;
-          if (run.layer >= 12) {
-            run.layer = 0;
-            run.gen++;
-            if (run.gen > meta.stats.gen) meta.stats.gen = run.gen;
-          }
-          const milestone = milestoneText(clearedCount());
-          info.push({ name, milestone, genUp: run.gen > prevGen });
+        if (!hasLivingLock()) {
+          info.push(layerCleared());
           clears++;
-          buildParts();
         }
       }
     }
@@ -496,6 +535,7 @@
       const last = result.info[result.info.length - 1];
       window.HScreen.restoreLayer(run, run.layerMax, UI);
       uiWipedLayer = false;
+      window.HScreen.setAim("lock");
       mountLock();
       announce(last.genUp ? "第" + (run.gen + 1) + "世代" : last.name, last.genUp ? "世代が進んだ" : "外れた");
       toast(last.name + "が外れた");
@@ -554,8 +594,15 @@
 
   function produce(n, punch, opt) {
     if (!(n > 0) || !isFinite(n)) return;
+    let aim = window.HScreen.getAim();
+    if (aim !== "lock") {
+      const aimed = window.HScreen.byId(aim);
+      if (!aimed || aimed.broken) {
+        aim = "lock";
+        window.HScreen.setAim("lock");
+      }
+    }
     addForce(n);
-    const aim = window.HScreen.getAim();
     const hitPart = aim === "lock" ? targetPart() : null;
     let toUi = n * 0.2;
     let toLock = n * 0.8;
@@ -1276,9 +1323,52 @@
   }
 
   function save() {
+    if (saveBlocked) return;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), meta, run }));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: SAVE_VER, savedAt: Date.now(), meta, run }));
     } catch (e) { /* プライベートモードなどは諦める */ }
+  }
+
+  function isLegacySave(data) {
+    if (!data || data.v !== SAVE_VER) return true;
+    const tools = data.run && data.run.tools;
+    if (tools && typeof tools === "object") {
+      const ids = Object.keys(tools);
+      for (let i = 0; i < ids.length; i++) {
+        if (tools[ids[i]] > 1) return true;
+      }
+    }
+    const ups = data.run && data.run.upgrades;
+    if (ups && typeof ups === "object") {
+      const ids = Object.keys(ups);
+      for (let i = 0; i < ids.length; i++) {
+        if (typeof ups[ids[i]] === "number" && ups[ids[i]] > 1) return true;
+      }
+    }
+    return false;
+  }
+
+  function adoptSettings(s) {
+    if (!s || typeof s !== "object") return;
+    ["sfx", "shake", "haptic"].forEach((k) => {
+      if (typeof s[k] === "boolean") meta.settings[k] = s[k];
+    });
+  }
+
+  function sanitizeRun() {
+    if (!run.tools || typeof run.tools !== "object" || Array.isArray(run.tools)) run.tools = {};
+    D.TOOLS.forEach((t) => {
+      run.tools[t.id] = run.tools[t.id] > 0 ? 1 : 0;
+    });
+    if (!run.upgrades || typeof run.upgrades !== "object" || Array.isArray(run.upgrades)) run.upgrades = {};
+    if (!run.weapon || !unlocked(run.weapon)) run.weapon = bestWeapon();
+    if (!run.ui || typeof run.ui !== "object" || Array.isArray(run.ui)) run.ui = {};
+    if (!Array.isArray(run.parts)) run.parts = [];
+    if (!D.MUTATORS.some((m) => m.id === run.mutator)) run.mutator = "none";
+    run.force = run.force > 0 && isFinite(run.force) ? run.force : 0;
+    run.battery = Math.max(0, Math.min(100, Number(run.battery) || 0));
+    run.layer = Math.max(0, Math.min(11, run.layer | 0));
+    run.gen = Math.max(0, run.gen | 0);
   }
 
   function load() {
@@ -1289,26 +1379,23 @@
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return 0;
       const data = JSON.parse(raw);
+      if (isLegacySave(data)) {
+        adoptSettings(data && data.meta && data.meta.settings);
+        return 0;
+      }
       if (data.meta) fill(meta, data.meta);
       if (data.run) fill(run, data.run);
-      if (data.savedAt) offline = (Date.now() - data.savedAt) / 1000;
+      if (data.savedAt) offline = Math.max(0, (Date.now() - data.savedAt) / 1000);
     } catch (e) {
       meta = defaultMeta();
       run = defaultRun();
+      return 0;
     }
-    if (!run.tools) run.tools = {};
-    D.TOOLS.forEach((t) => {
-      const n = run.tools[t.id];
-      run.tools[t.id] = typeof n === "number" && n > 0 ? 1 : 0;
+    sanitizeRun();
+    if (!meta.settings || typeof meta.settings !== "object") meta.settings = { sfx: true, shake: true, haptic: true };
+    ["sfx", "shake", "haptic"].forEach((k) => {
+      if (typeof meta.settings[k] !== "boolean") meta.settings[k] = true;
     });
-    if (!run.weapon || !unlocked(run.weapon)) run.weapon = bestWeapon();
-    if (!run.upgrades) run.upgrades = {};
-    if (!run.ui || typeof run.ui !== "object") run.ui = {};
-    if (!Array.isArray(run.parts)) run.parts = [];
-    if (!D.MUTATORS.some((m) => m.id === run.mutator)) run.mutator = "none";
-    run.battery = Math.max(0, Math.min(100, run.battery || 0));
-    run.layer = Math.max(0, Math.min(11, run.layer | 0));
-    run.gen = Math.max(0, run.gen | 0);
     return offline;
   }
 
@@ -1353,6 +1440,7 @@
     if (type === "sand" && run.parts.some((p) => p.id.startsWith("slat") && (p.broken || p.hp / p.max < 0.75)) && Math.random() < dt * 8) spawnKind("sand");
     if (holding && Math.random() < dt * 18) burstAt(pointer.x ? pointer : lockCenter(), 1, "#ffd9a0", 80);
 
+    salvageStuck();
     drawParticles(dt);
     syncLock();
     hudT += dt;
@@ -1401,7 +1489,9 @@
     paintHud();
     resizeCanvas();
     if (offline > 8) applyOffline(offline);
+    salvageStuck();
     requestAnimationFrame(frame);
+    save();
   }
 
   function bindUiTarget(def) {
@@ -1445,6 +1535,29 @@
   lockEl.addEventListener("pointercancel", endHold);
   lockEl.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  screen.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("#optBtn")) return;
+    if (optOpen && !e.target.closest("#optPanel")) {
+      optOpen = false;
+      $("optPanel").hidden = true;
+      return;
+    }
+    if (e.target.closest("#optPanel, #toolsBtn, #sheet, #scrim")) return;
+    if (shopOpen) return;
+    if (e.target.closest("#lock")) return;
+    const ui = e.target.closest(".ui-target");
+    if (ui && !ui.classList.contains("ui-gone")) {
+      const def = UI.find((d) => d.el === ui.id);
+      const part = def && window.HScreen.byId(def.id);
+      if (!part || !part.broken) return;
+    }
+    e.preventDefault();
+    window.HScreen.setAim("lock");
+    holdTarget = "lock";
+    try { screen.setPointerCapture(e.pointerId); } catch (err) { /* すでに離れている */ }
+    beginHold(e);
+  });
+
   toolsBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     window.HAudio.unlock();
@@ -1463,8 +1576,17 @@
   });
 
   sheetBody.addEventListener("pointerdown", () => { sheetHold = true; });
-  window.addEventListener("pointerup", () => { sheetHold = false; });
-  window.addEventListener("pointercancel", () => { sheetHold = false; });
+  window.addEventListener("pointerup", () => {
+    sheetHold = false;
+    if (holding) endHold();
+  });
+  window.addEventListener("pointercancel", () => {
+    sheetHold = false;
+    if (holding) endHold();
+  });
+  window.addEventListener("blur", () => {
+    if (holding) endHold();
+  });
 
   sheetBody.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
@@ -1510,14 +1632,23 @@
   });
   $("optErase").addEventListener("click", () => {
     if (Date.now() - eraseArm < 2500) {
-      localStorage.removeItem(SAVE_KEY);
+      saveBlocked = true;
+      try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* そのまま読み直す */ }
       location.reload();
     } else {
       eraseArm = Date.now();
-      $("optErase").textContent = "消す";
-      setTimeout(() => { $("optErase").textContent = "消去"; }, 2500);
+      $("optErase").textContent = "確認";
+      setTimeout(() => { $("optErase").textContent = "リセット"; }, 2500);
     }
   });
+  $("optBtn").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    window.HAudio.unlock();
+    optOpen = !optOpen;
+    $("optPanel").hidden = !optOpen;
+  });
+  $("optPanel").addEventListener("pointerdown", (e) => e.stopPropagation());
 
   let drag = null;
   $("grab").addEventListener("pointerdown", (e) => {
@@ -1548,8 +1679,13 @@
     } else if (e.code === "KeyC") {
       window.HScreen.setAim("camera");
       holdTarget = "camera";
-    } else if (e.code === "KeyE") toggleShop();
-    else if (e.code === "Escape" && shopOpen) closeShop();
+    }     else if (e.code === "KeyE") toggleShop();
+    else if (e.code === "Escape") {
+      if (optOpen) {
+        optOpen = false;
+        $("optPanel").hidden = true;
+      } else if (shopOpen) closeShop();
+    }
   });
   window.addEventListener("keyup", (e) => {
     if (e.code === "Space") {

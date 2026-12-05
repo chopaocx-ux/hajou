@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <title>破錠</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070910'/%3E%3Cpath d='M22 30 V22 a10 10 0 0 1 20 0 V30' fill='none' stroke='%23e8eef8' stroke-width='4' stroke-linecap='round'/%3E%3Crect x='16' y='28' width='32' height='24' rx='6' fill='%23d7e4ff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261205c">
+  <link rel="stylesheet" href="css/style.css?v=20261205e">
 </head>
 <body>
   <div class="desk">
@@ -120,6 +120,13 @@
             </svg>
           </button>
           <button id="toolsBtn" class="tool-btn" type="button"><span class="label">武装</span><span class="dot" id="dealDot" hidden></span></button>
+          <button id="optBtn" class="opt-btn" type="button" aria-label="設定">設定</button>
+          <div id="optPanel" class="opt-panel" hidden>
+            <button type="button" id="optSfx" class="on">音</button>
+            <button type="button" id="optShake" class="on">揺れ</button>
+            <button type="button" id="optHaptic" class="on">振動</button>
+            <button type="button" id="optErase">リセット</button>
+          </div>
 
           <div class="scrim" id="scrim"></div>
           <section class="sheet" id="sheet" aria-label="武装">
@@ -141,12 +148,6 @@
               <button type="button" data-tab="log">記録</button>
             </div>
             <div class="sheet-body" id="sheetBody"></div>
-            <footer class="sheet-foot" id="sheetFoot">
-              <button type="button" id="optSfx" class="on">音</button>
-              <button type="button" id="optShake" class="on">揺れ</button>
-              <button type="button" id="optHaptic" class="on">振動</button>
-              <button type="button" id="optErase">消去</button>
-            </footer>
           </section>
 
           <div id="toasts"></div>
@@ -158,11 +159,11 @@
   </div>
   <div class="desk-hint">Space こじる · E 武装 · 画面をタップして狙いを変える</div>
   <noscript>このゲームには JavaScript が必要です。</noscript>
-  <script src="js/data.js?v=20261205c"></script>
-  <script src="js/weapons.js?v=20261205c"></script>
-  <script src="js/screen-ui.js?v=20261205c"></script>
-  <script src="js/audio.js?v=20261205c"></script>
-  <script src="js/locks.js?v=20261205c"></script>
-  <script src="js/game.js?v=20261205c"></script>
+  <script src="js/data.js?v=20261205e"></script>
+  <script src="js/weapons.js?v=20261205e"></script>
+  <script src="js/screen-ui.js?v=20261205e"></script>
+  <script src="js/audio.js?v=20261205e"></script>
+  <script src="js/locks.js?v=20261205e"></script>
+  <script src="js/game.js?v=20261205e"></script>
 </body>
 </html>
