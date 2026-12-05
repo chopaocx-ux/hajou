@@ -24,7 +24,7 @@
     perfect: 0.9,
     perfectBonus: 1.7,
     genHp: 8,
-    minLayerSeconds: 11,
+    minLayerSeconds: 0,
     battRegen: 0.12,
   };
 
@@ -87,7 +87,7 @@
       play: 0,
       stats: {
         clicks: 0, layers: 0, gen: 0, combo: 0, perfects: 0, prestiges: 0, offlines: 0, parts: 0,
-        clock: 0, mutaClears: 0, bulks: 0, prys: 0,
+        clock: 0, mutaClears: 0, bulks: 0, prys: 0, switches: 0,
         uiBreaks: 0, uiWipes: 0, uiFlash: 0, uiCam: 0,
       },
       lifetimeForce: 0,
@@ -103,6 +103,7 @@
       layer: 0,
       gen: 0,
       tools,
+      weapon: null,
       upgrades: {},
       clicks: 0,
       mutator: "none",
@@ -217,20 +218,37 @@
     fx = box;
   }
 
-  function rawCps() {
-    let s = 0;
-    D.TOOLS.forEach((t) => {
-      s += (run.tools[t.id] || 0) * t.cps * (fx.tool[t.id] || 1);
-    });
-    return s;
+  function unlocked(id) {
+    return (run.tools[id] || 0) > 0;
   }
 
-  function cps() {
-    return rawCps() * fx.cps * fx.global;
+  function bestWeapon() {
+    return window.HWeapons.bestId(run.tools);
+  }
+
+  function selectedId() {
+    if (run.weapon && unlocked(run.weapon)) return run.weapon;
+    return bestWeapon();
+  }
+
+  function weaponDef() {
+    const id = selectedId();
+    return id ? D.TOOLS.find((t) => t.id === id) : null;
+  }
+
+  function weaponMul() {
+    const w = weaponDef();
+    if (!w) return 1;
+    return w.pow * (fx.tool[w.id] || 1) * fx.cps;
   }
 
   function baseClick() {
-    return fx.click * fx.global;
+    return weaponMul() * fx.click * fx.global;
+  }
+
+  function weaponLabel() {
+    const w = weaponDef();
+    return w ? w.name : "素手";
   }
 
   function buffOn(id) {
@@ -247,6 +265,23 @@
 
   function flashOn() {
     return window.HScreen.flashLit();
+  }
+
+  function designedHp() {
+    const m = mut();
+    return Math.max(8, D.BASE_HP[run.layer] * Math.pow(TUNE.genHp, run.gen) * m.hp * fx.hp);
+  }
+
+  function retuneLayer() {
+    if (!run.parts.length || !(run.layerMax > 0)) return;
+    const designed = designedHp();
+    if (run.layerMax <= designed * 1.2) return;
+    const scale = designed / run.layerMax;
+    run.parts.forEach((p) => {
+      p.max *= scale;
+      p.hp = p.broken ? 0 : p.hp * scale;
+    });
+    run.layerMax = designed;
   }
 
   function hpLeft() {
@@ -296,10 +331,7 @@
       parts = parts.slice(n).concat(parts.slice(0, n));
     }
     const sumW = parts.reduce((s, p) => s + p.w, 0) || 1;
-    const designed = D.BASE_HP[run.layer] * Math.pow(TUNE.genHp, run.gen) * m.hp * fx.hp;
-    const dps = Math.max(cps(), baseClick() * 1.15);
-    const minimum = dps * (TUNE.minLayerSeconds + run.layer * 0.7) * m.hp;
-    const total = Math.max(80, designed, minimum);
+    const total = designedHp();
     parts.forEach((p) => {
       p.max = total * (p.w / sumW);
       p.hp = p.max;
@@ -373,54 +405,130 @@
     renderPips();
   }
 
+  function shatterBox(rect, color) {
+    if (!rect || rect.width < 1) return;
+    const host = screen.getBoundingClientRect();
+    const cx = rect.left - host.left + rect.width / 2;
+    const cy = rect.top - host.top + rect.height / 2;
+    const n = Math.min(26, 12 + Math.round((rect.width * rect.height) / 1400));
+    for (let i = 0; i < n && particles.length < 240; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 180 + Math.random() * 380;
+      particles.push({
+        x: cx + (Math.random() - 0.5) * rect.width * 0.7,
+        y: cy + (Math.random() - 0.5) * rect.height * 0.7,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 220,
+        life: 0.48 + Math.random() * 0.38,
+        age: 0,
+        size: 3,
+        w: 7 + Math.random() * 16,
+        h: 5 + Math.random() * 12,
+        rot: Math.random() * 6,
+        vr: (Math.random() - 0.5) * 16,
+        color: color || "#e8eef8",
+        g: 1100,
+        kind: "shard",
+      });
+    }
+    burstAt({ x: cx, y: cy }, 16, "#fff", 260);
+    const ring = document.createElement("i");
+    ring.className = "break-ring";
+    ring.style.left = cx + "px";
+    ring.style.top = cy + "px";
+    wfxLayer.appendChild(ring);
+    setTimeout(() => ring.remove(), 480);
+  }
+
+  function shatterElement(node) {
+    if (!node || node.dataset.shattered) return;
+    const rect = node.getBoundingClientRect();
+    node.dataset.shattered = "1";
+    node.classList.add("ui-gone");
+    if (rect.width < 2 || rect.height < 2) return;
+    const host = screen.getBoundingClientRect();
+    const cols = Math.max(3, Math.min(6, Math.round(rect.width / 34)));
+    const rows = Math.max(2, Math.min(5, Math.round(rect.height / 26)));
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const shard = node.cloneNode(true);
+        shard.removeAttribute("id");
+        shard.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+        shard.classList.remove("ui-jolt", "ui-hit", "ui-gone", "ui-weak");
+        shard.classList.add("shatter-shard");
+        shard.style.left = (rect.left - host.left) + "px";
+        shard.style.top = (rect.top - host.top) + "px";
+        shard.style.width = rect.width + "px";
+        shard.style.height = rect.height + "px";
+        const cw = 100 / cols;
+        const ch = 100 / rows;
+        shard.style.clipPath = "inset(" + (y * ch).toFixed(2) + "% " + ((cols - 1 - x) * cw).toFixed(2) + "% " + ((rows - 1 - y) * ch).toFixed(2) + "% " + (x * cw).toFixed(2) + "%)";
+        const dx = (x - (cols - 1) / 2) * (40 + Math.random() * 56);
+        const dy = -40 - Math.random() * 110 + y * 22;
+        shard.style.setProperty("--dx", dx.toFixed(0) + "px");
+        shard.style.setProperty("--dy", (dy + 160).toFixed(0) + "px");
+        shard.style.setProperty("--rot", ((Math.random() * 160) - 80).toFixed(0) + "deg");
+        wfxLayer.appendChild(shard);
+        setTimeout(() => shard.remove(), 820);
+      }
+    }
+    const accent = getComputedStyle(screen).getPropertyValue("--accent").trim() || "#ffd0a8";
+    shatterBox(rect, accent);
+  }
+
+  function collapsePart(partId) {
+    const box = window.HLocks.eject(lockEl, partId);
+    if (box) shatterBox(box, "#d5dde6");
+  }
+
   function onResult(result, punch) {
+    if (result.breaks.length) {
+      result.breaks.forEach((b) => collapsePart(b.id));
+      window.HAudio.play("break");
+      shake(10);
+      buzz([12, 30, 14]);
+      const c = lockCenter();
+      if (result.breaks.length === 1) floatText(result.breaks[0].name, "part", c.x, c.y);
+      else floatText(result.breaks.length + "箇所", "part", c.x, c.y);
+      checkAch();
+    }
     if (result.clears > 0) {
       const last = result.info[result.info.length - 1];
-    window.HScreen.restoreLayer(run, run.layerMax, UI);
+      window.HScreen.restoreLayer(run, run.layerMax, UI);
       uiWipedLayer = false;
       mountLock();
       announce(last.genUp ? "第" + (run.gen + 1) + "世代" : last.name, last.genUp ? "世代が進んだ" : "外れた");
       toast(last.name + "が外れた");
       if (last.milestone) toast(last.milestone);
       window.HAudio.play("layer");
-      shake(14);
+      shake(16);
       buzz([18, 36, 18, 36]);
-      burstAt(lockCenter(), 28, "#fff", 220);
+      burstAt(lockCenter(), 28, "#fff", 240);
       checkAch();
       save();
-    } else if (result.breaks.length) {
-      result.breaks.forEach((b) => window.HLocks.eject(lockEl, b.id));
-      window.HAudio.play("part");
-      shake(8);
-      buzz([10, 28, 12]);
-      const c = lockCenter();
-      burstAt(c, 16, "#ffd78a", 180);
-      if (result.breaks.length === 1) {
-        floatText(result.breaks[0].name, "part", c.x, c.y);
-      } else {
-        floatText(result.breaks.length + "箇所", "part", c.x, c.y);
-      }
-      checkAch();
+      sheetDirty = true;
     }
     if (punch) {
       const c = pointer.x ? pointer : lockCenter();
-      floatText((punch.perfect ? "決め " : punch.rhythm ? "拍 " : "") + format(punch.amount), punch.perfect ? "perfect" : "", c.x, c.y - 10);
-      burstAt(c, punch.perfect ? 18 : 8, punch.perfect ? "#fff6d0" : "#d7e4ff", punch.perfect ? 260 : 140);
-      shake(punch.perfect ? 11 : punch.charge > 0.2 ? 7 : 3.5);
-      const wid = window.HWeapons.dominant(run.tools, fx.tool);
-      if (punch.manual) window.HAudio.play(window.HWeapons.sfx(wid));
+      const wid = selectedId();
+      floatText((punch.perfect ? "決め " : punch.rhythm ? "拍 " : "") + format(punch.amount), punch.perfect ? "perfect" : "", c.x, c.y - 18);
+      window.HWeapons.playAttack(wfxLayer, wid, c.x, c.y, {
+        power: punch.perfect ? 1.35 : punch.charge > 0.2 ? 1.12 : 1,
+        color: wid ? window.HWeapons.color(wid) : "#d7e4ff",
+      });
+      if (wid) window.HAudio.play(window.HWeapons.sfx(wid));
       else window.HAudio.play(punch.perfect ? "perfect" : punch.charge > 0.2 ? "pry" : "tap");
-      buzz(punch.perfect ? [12, 20, 12] : 8);
-      const t = targetPart();
-      if (t) {
-        const g = lockEl.querySelector(`[data-part="${t.id}"]`);
-        if (g) {
-          g.classList.add("hit");
-          setTimeout(() => g.classList.remove("hit"), 90);
-        }
-      }
+      const kick = punch.perfect ? 12 : punch.charge > 0.2 ? 8 : 5;
+      shake(kick);
+      screen.classList.remove("recoil");
+      void screen.offsetWidth;
+      screen.classList.add("recoil");
+      lockEl.classList.remove("jolted");
+      void lockEl.offsetWidth;
+      lockEl.classList.add("jolted");
+      buzz(punch.perfect ? [14, 22, 12] : 10);
+      burstAt(c, punch.perfect ? 14 : 8, wid ? window.HWeapons.color(wid) : "#d7e4ff", punch.perfect ? 240 : 150);
     }
-    if (result.clears > 0) sheetDirty = true;
   }
 
   function onUiBreaks(breaks) {
@@ -430,12 +538,10 @@
       if (b.id === "camera") meta.stats.uiCam++;
       addForce(b.max * 0.1 * (fx.uiPart || 1));
       toast(b.name + "が壊れた");
-      window.HAudio.play("ui");
+      window.HAudio.play("break");
       const node = document.getElementById(UI.find((d) => d.id === b.id).el);
-      const r = node ? node.getBoundingClientRect() : lockEl.getBoundingClientRect();
-      const a = screen.getBoundingClientRect();
-      burstAt({ x: r.left - a.left + r.width / 2, y: r.top - a.top + r.height / 2 }, 10, "#ffd0a0", 160);
-      window.HScreen.hitFlash(b.id, UI);
+      if (node) shatterElement(node);
+      shake(9);
     });
     if (!uiWipedLayer && window.HScreen.allBroken()) {
       uiWipedLayer = true;
@@ -450,6 +556,7 @@
     if (!(n > 0) || !isFinite(n)) return;
     addForce(n);
     const aim = window.HScreen.getAim();
+    const hitPart = aim === "lock" ? targetPart() : null;
     let toUi = n * 0.2;
     let toLock = n * 0.8;
     if (aim !== "lock") {
@@ -457,9 +564,19 @@
       toLock = n * 0.22;
     }
     const uiRes = window.HScreen.applyDamage(toUi, aim);
+    const splashRes = window.HScreen.splash(n * 0.06);
+    const uiBreaks = uiRes.breaks.slice();
+    splashRes.breaks.forEach((b) => {
+      if (!uiBreaks.some((x) => x.id === b.id)) uiBreaks.push(b);
+    });
     window.HScreen.syncRun(run);
-    if (uiRes.breaks.length) onUiBreaks(uiRes.breaks);
-    window.HScreen.splash(n * 0.06);
+    if (aim !== "lock") {
+      const live = window.HScreen.byId(aim);
+      if (live && !live.broken) window.HScreen.jolt(aim, UI);
+    } else if (hitPart && !hitPart.broken) {
+      window.HLocks.dent(lockEl, hitPart.id);
+    }
+    if (uiBreaks.length) onUiBreaks(uiBreaks);
     window.HScreen.paint(UI);
     const result = applyDamage(toLock, opt);
     onResult(result, punch);
@@ -538,11 +655,9 @@
   }
 
   function toolVisible(i) {
-    if (i < 3) return true;
-    const prev = D.TOOLS[i - 1];
-    if ((run.tools[prev.id] || 0) >= 1) return true;
-    if (run.totalForce >= D.TOOLS[i].cost * 0.12) return true;
-    return false;
+    if (unlocked(D.TOOLS[i].id)) return true;
+    if (i === 0) return true;
+    return unlocked(D.TOOLS[i - 1].id);
   }
 
   function reqMet(req) {
@@ -565,31 +680,50 @@
     if (req.parts) return "部位 " + req.parts;
     if (req.tool) {
       const t = D.TOOLS.find((x) => x.id === req.tool);
-      return (t ? t.name : "武装") + " ×" + req.n;
+      return (t ? t.name : "武装") + "の解除";
     }
     return "";
   }
 
-  function buyTool(id) {
-    const tool = D.TOOLS.find((t) => t.id === id);
-    if (!tool) return;
-    const owned = run.tools[id] || 0;
-    const n = qtyMode === "max" ? maxAfford(tool.cost, owned, run.force) : qtyMode;
-    const cost = bulkCost(tool.cost, owned, n);
-    if (n < 1 || !(run.force >= cost)) {
+  function unlockTool(id) {
+    const i = D.TOOLS.findIndex((t) => t.id === id);
+    if (i < 0 || unlocked(id)) return;
+    if (i > 0 && !unlocked(D.TOOLS[i - 1].id)) {
       window.HAudio.play("deny");
       return;
     }
-    run.force -= cost;
-    run.tools[id] = owned + n;
-    if (n >= 10) meta.stats.bulks++;
+    const tool = D.TOOLS[i];
+    if (!(run.force >= tool.cost)) {
+      window.HAudio.play("deny");
+      return;
+    }
+    run.force -= tool.cost;
+    run.tools[id] = 1;
+    run.weapon = id;
     if (meta.tutorial < 2) meta.tutorial = 2;
     recalc();
     window.HAudio.play(window.HWeapons.sfx(id));
+    toast(tool.name);
     updateHint();
     sheetDirty = true;
     checkAch();
     save();
+  }
+
+  function pickWeapon(id) {
+    if (!unlocked(id)) {
+      window.HAudio.play("deny");
+      return;
+    }
+    if (selectedId() === id) return;
+    run.weapon = id;
+    meta.stats.switches = (meta.stats.switches || 0) + 1;
+    window.HAudio.play(window.HWeapons.sfx(id));
+    sheetDirty = true;
+    checkAch();
+    save();
+    const c = lockCenter();
+    window.HWeapons.playAttack(wfxLayer, id, c.x, c.y, { power: 0.85, color: window.HWeapons.color(id) });
   }
 
   function buyUpgrade(id) {
@@ -644,7 +778,9 @@
     meta.stats.prestiges++;
     const next = defaultRun();
     next.mutator = pickMut || "none";
-    next.tools.driver = meta.tree.starter || 0;
+    const ranks = Math.max(0, meta.tree.starter || 0);
+    for (let i = 0; i < ranks && i < D.TOOLS.length; i++) next.tools[D.TOOLS[i].id] = 1;
+    if (ranks > 0) next.weapon = D.TOOLS[Math.min(ranks, D.TOOLS.length) - 1].id;
     run = next;
     combo = 0;
     buffs = [];
@@ -663,8 +799,9 @@
       case "clicks": return meta.stats.clicks;
       case "layers": return meta.stats.layers;
       case "gen": return Math.max(meta.stats.gen || 0, run.gen);
-      case "toolKinds": return D.TOOLS.filter((t) => (run.tools[t.id] || 0) > 0).length;
-      case "toolMax": return D.TOOLS.reduce((m, t) => Math.max(m, run.tools[t.id] || 0), 0);
+      case "toolKinds": return D.TOOLS.filter((t) => unlocked(t.id)).length;
+      case "toolMax": return D.TOOLS.filter((t) => unlocked(t.id)).length;
+      case "switches": return meta.stats.switches || 0;
       case "combo": return meta.stats.combo;
       case "force": return meta.lifetimeForce;
       case "codex": return Object.keys(meta.codex).length;
@@ -694,9 +831,9 @@
 
   function hasDeal() {
     for (let i = 0; i < D.TOOLS.length; i++) {
-      if (!toolVisible(i)) continue;
-      const t = D.TOOLS[i];
-      if (run.force >= t.cost * Math.pow(COST_R, run.tools[t.id] || 0)) return true;
+      if (unlocked(D.TOOLS[i].id)) continue;
+      if (i > 0 && !unlocked(D.TOOLS[i - 1].id)) continue;
+      if (run.force >= D.TOOLS[i].cost) return true;
     }
     return D.UPGRADES.some((u) => !run.upgrades[u.id] && reqMet(u.req) && run.force >= u.cost);
   }
@@ -732,7 +869,7 @@
     }
     hintEl.hidden = false;
     if (meta.tutorial >= 1) {
-      hintEl.innerHTML = "下の武装で、手を増やす";
+      hintEl.textContent = "下の武装から、使うものを選ぶ";
       toolsBtn.classList.add("pulse");
     } else {
       hintEl.textContent = "タップで叩く · 長押しでこじる";
@@ -748,8 +885,8 @@
     $("layerLabel").textContent = layerDef().name;
     $("focusLabel").textContent = focusLabel();
     $("forceLabel").textContent = "破力 " + format(run.force);
-    const c = cps() * buffMult();
-    $("cpsLabel").textContent = (c > 0 ? "+" + format(c) : "0") + "/秒";
+    $("cpsLabel").textContent = weaponLabel();
+    syncDock();
     $("comboLabel").textContent = combo >= 1 ? "×" + (combo + 1) : "";
     const wm = $("watermark");
     wm.textContent = combo >= 3 ? String(combo + 1) : "";
@@ -779,8 +916,24 @@
     lockEl.setAttribute("aria-label", layerTitle() + " 残り " + Math.round(ratio * 100) + "%");
     if (shopOpen) {
       $("sheetForce").textContent = format(run.force);
-      $("sheetCps").textContent = "+" + format(c) + "/秒";
+      $("sheetCps").textContent = "打撃 " + format(baseClick() * buffMult());
     }
+  }
+
+  function syncDock() {
+    const dock = $("weaponDock");
+    if (!dock) return;
+    const id = selectedId() || "";
+    if (dock.dataset.id === id) return;
+    dock.dataset.id = id;
+    dock.hidden = false;
+    if (!id) {
+      dock.innerHTML = `<i class="atk-fist"></i>`;
+      dock.style.color = "#d7e4ff";
+      return;
+    }
+    dock.innerHTML = window.HWeapons.icon(id);
+    dock.style.color = window.HWeapons.color(id);
   }
 
   function cdFrac(readyAt, total) {
@@ -897,7 +1050,14 @@
       fxCtx.strokeStyle = p.color;
       fxCtx.fillStyle = p.color;
       fxCtx.lineWidth = p.size;
-      if (p.kind === "sand") {
+      if (p.kind === "shard") {
+        p.rot += (p.vr || 0) * step;
+        fxCtx.save();
+        fxCtx.translate(p.x, p.y);
+        fxCtx.rotate(p.rot || 0);
+        fxCtx.fillRect(-(p.w || 8) / 2, -(p.h || 6) / 2, p.w || 8, p.h || 6);
+        fxCtx.restore();
+      } else if (p.kind === "sand") {
         fxCtx.fillRect(p.x, p.y, p.size, p.size);
       } else {
         fxCtx.beginPath();
@@ -930,34 +1090,28 @@
     sheetDirty = false;
   }
 
-  function qtyHtml() {
-    const opts = [["1", 1], ["10", 10], ["100", 100], ["最大", "max"]];
-    return `<div class="qty">${opts.map(([label, v]) => `<button type="button" data-act="qty" data-id="${v}" class="${qtyMode === v || String(qtyMode) === String(v) ? "on" : ""}">${label}</button>`).join("")}</div>`;
+  function hitOf(tool) {
+    return tool.pow * (fx.tool[tool.id] || 1) * fx.cps * fx.click * fx.global;
   }
 
   function syncShopNumbers() {
     if (!shopOpen || sheetDirty) return;
     if (tab === "tools") {
-      sheetBody.querySelectorAll('[data-act="tool"]').forEach((row) => {
+      const sel = selectedId();
+      sheetBody.querySelectorAll('[data-act="unlock"]').forEach((row) => {
         const tool = D.TOOLS.find((t) => t.id === row.dataset.id);
         if (!tool) return;
-        const owned = run.tools[tool.id] || 0;
-        const want = qtyMode === "max" ? maxAfford(tool.cost, owned, run.force) : qtyMode;
-        const cost = bulkCost(tool.cost, owned, Math.max(1, want));
-        row.classList.toggle("afford", want >= 1 && run.force + 1e-6 >= cost);
-        const price = row.querySelector(".price");
-        const html = "×" + Math.max(want, 0) + "<small>" + format(cost) + "</small>";
-        if (price.innerHTML !== html) price.innerHTML = html;
-        const sub = row.querySelector(".sub");
-        const each = owned * tool.cps * (fx.tool[tool.id] || 1) * fx.cps * fx.global;
-        const subText = "所持 " + owned + " · +" + format(each) + "/秒";
-        if (sub && sub.textContent !== subText) sub.textContent = subText;
+        row.classList.toggle("afford", run.force + 1e-6 >= tool.cost);
         const bar = row.querySelector(".bar > i");
         if (bar) {
-          const one = tool.cost * Math.pow(COST_R, owned);
-          const pct = Math.max(0, Math.min(100, (run.force / one) * 100));
+          const pct = Math.max(0, Math.min(100, (run.force / tool.cost) * 100));
           bar.style.width = pct.toFixed(1) + "%";
         }
+      });
+      sheetBody.querySelectorAll('[data-act="pick"]').forEach((row) => {
+        row.classList.toggle("on", row.dataset.id === sel);
+        const price = row.querySelector(".price");
+        if (price) price.textContent = row.dataset.id === sel ? "選択中" : "選択";
       });
     } else if (tab === "up") {
       sheetBody.querySelectorAll('[data-act="up"]').forEach((row) => {
@@ -968,28 +1122,39 @@
   }
 
   function renderTools() {
+    const sel = selectedId();
     const rows = D.TOOLS.map((t, i) => {
       if (!toolVisible(i)) return "";
-      const owned = run.tools[t.id] || 0;
-      const want = qtyMode === "max" ? maxAfford(t.cost, owned, run.force) : qtyMode;
-      const cost = bulkCost(t.cost, owned, Math.max(1, want));
-      const afford = want >= 1 && run.force + 1e-6 >= cost;
-      const one = t.cost * Math.pow(COST_R, owned);
-      const pct = Math.max(0, Math.min(100, run.force / one * 100));
-      const each = owned * t.cps * (fx.tool[t.id] || 1) * fx.cps * fx.global;
-      return `<button type="button" class="row ${afford ? "afford" : ""}" data-act="tool" data-id="${t.id}">
+      const own = unlocked(t.id);
+      const dmg = format(hitOf(t));
+      if (own) {
+        const on = sel === t.id;
+        return `<button type="button" class="row weapon-pick ${on ? "on" : ""}" data-act="pick" data-id="${t.id}">
+          <span class="ico">${window.HWeapons.icon(t.id)}</span>
+          <span>
+            <span class="name">${esc(t.name)}</span>
+            <span class="term">${esc(t.term)}</span>
+            <span class="line">${esc(t.line)}</span>
+            <span class="sub">打撃 ${dmg}</span>
+          </span>
+          <span class="price">${on ? "選択中" : "選択"}</span>
+        </button>`;
+      }
+      const afford = run.force + 1e-6 >= t.cost;
+      const pct = Math.max(0, Math.min(100, run.force / t.cost * 100));
+      return `<button type="button" class="row ${afford ? "afford" : ""}" data-act="unlock" data-id="${t.id}">
         <span class="ico">${window.HWeapons.icon(t.id)}</span>
         <span>
           <span class="name">${esc(t.name)}</span>
           <span class="term">${esc(t.term)}</span>
           <span class="line">${esc(t.line)}</span>
-          <span class="sub">所持 ${owned} · +${format(each)}/秒</span>
+          <span class="sub">未解除 · 打撃 ${dmg}</span>
           <span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span>
         </span>
-        <span class="price">×${Math.max(want, 0)}<small>${format(cost)}</small></span>
+        <span class="price">${format(t.cost)}</span>
       </button>`;
     }).join("");
-    return `<div class="help">画面をタップして狙いを変える。長押しでこじる。武装は自動で錠と画面を削る。</div>${qtyHtml()}${rows}`;
+    return `<div class="help">解除した武装を選ぶ。選んだ武装で叩く。</div>${rows}`;
   }
 
   function renderUps() {
@@ -1097,24 +1262,15 @@
     else openShop();
   }
 
-  function tickProd(dt) {
-    const gain = cps() * dt * buffMult();
-    if (gain > 0) {
-      produce(gain, null);
-      cpsVis += gain;
-    }
-  }
-
   function applyOffline(dt) {
     recalc();
     const cap = TUNE.offlineCap + (fx.offlineAdd || 0);
     const t = Math.min(Math.max(0, dt), cap);
-    const amount = cps() * t * Math.min(1, TUNE.offlineEff * fx.offline);
-    if (!(amount > 0)) return;
-    produce(amount, null, { maxClears: 3 });
+    const amount = baseClick() * t * 0.05 * Math.min(1, TUNE.offlineEff * fx.offline);
+    if (!(amount > 1)) return;
+    addForce(amount);
     meta.stats.offlines++;
-    let msg = "留守のあいだに " + format(amount) + " 破力";
-    toast(msg);
+    toast("留守の衝撃 " + format(amount));
     checkAch();
     save();
   }
@@ -1142,8 +1298,10 @@
     }
     if (!run.tools) run.tools = {};
     D.TOOLS.forEach((t) => {
-      if (typeof run.tools[t.id] !== "number" || run.tools[t.id] < 0) run.tools[t.id] = 0;
+      const n = run.tools[t.id];
+      run.tools[t.id] = typeof n === "number" && n > 0 ? 1 : 0;
     });
+    if (!run.weapon || !unlocked(run.weapon)) run.weapon = bestWeapon();
     if (!run.upgrades) run.upgrades = {};
     if (!run.ui || typeof run.ui !== "object") run.ui = {};
     if (!Array.isArray(run.parts)) run.parts = [];
@@ -1190,24 +1348,6 @@
     if (holding) visualPry = Math.min(1, (performance.now() - holdStart) / (TUNE.pryTime * 1000));
     else visualPry += (0 - visualPry) * Math.min(1, dt * 10);
 
-    tickProd(dt);
-    wfxT += dt;
-    const rate = cps() * buffMult();
-    if (rate > 0 && wfxT > 0.42) {
-      const wid = window.HWeapons.dominant(run.tools, fx.tool);
-      const c = lockCenter();
-      window.HWeapons.spawnWfx(wfxLayer, wid, c.x, c.y - 8);
-      if (Math.random() < 0.28) window.HAudio.play(window.HWeapons.sfx(wid));
-      wfxT = 0;
-    }
-    cpsVisT += dt;
-    if (cpsVisT > 0.55 && cpsVis > 0.05) {
-      const c = lockCenter();
-      floatText("+" + format(cpsVis), "auto", c.x + 30, c.y + 20);
-      cpsVis = 0;
-      cpsVisT = 0;
-      if (Math.random() < 0.8) burstAt(c, 3, "#ffffff", 60);
-    }
     const type = layerDef().type;
     if (type === "wall" && hpRatio() < 0.9 && Math.random() < dt * 5) spawnKind("ember");
     if (type === "sand" && run.parts.some((p) => p.id.startsWith("slat") && (p.broken || p.hp / p.max < 0.75)) && Math.random() < dt * 8) spawnKind("sand");
@@ -1248,6 +1388,7 @@
     if (!run.parts.length || run.parts.some((p) => !(p.max > 0))) buildParts();
     else {
       recalc();
+      retuneLayer();
       window.HScreen.build(run, run.layerMax, UI);
     }
     if (meta.stats.clicks >= 3 && meta.tutorial < 1) meta.tutorial = 1;
@@ -1334,7 +1475,9 @@
       qtyMode = id === "max" ? "max" : Number(id);
       sheetDirty = true;
       renderSheet();
-    } else if (act === "tool") buyTool(id);
+    } else if (act === "unlock") unlockTool(id);
+    else if (act === "pick") pickWeapon(id);
+    else if (act === "tool") unlockTool(id);
     else if (act === "up") buyUpgrade(id);
     else if (act === "tree") buyTree(id);
     else if (act === "mut") {
@@ -1441,7 +1584,7 @@
       b.addEventListener("click", fn);
       bar.appendChild(b);
     };
-    mk("+破力", () => { addForce(Math.max(1000, cps() * 120 + baseClick() * 80)); paintHud(); });
+    mk("+破力", () => { addForce(Math.max(1000, baseClick() * 80)); paintHud(); });
     mk("層スキップ", () => {
       const left = hpLeft();
       produce(left + 1, null);

@@ -40,36 +40,52 @@ window.HWeapons = (function () {
   function sfx(id) { return SFX[id] || "w_driver"; }
   function color(id) { return COLORS[id] || "#d7e4ff"; }
 
-  function dominant(tools, fxTool) {
+  function bestId(tools) {
     const D = window.HData;
-    let best = null;
-    let bestV = 0;
-    D.TOOLS.forEach((t) => {
-      const n = tools[t.id] || 0;
-      if (n < 1) return;
-      const v = n * t.cps * (fxTool[t.id] || 1);
-      if (v > bestV) { bestV = v; best = t.id; }
-    });
-    if (!best) {
-      for (let i = D.TOOLS.length - 1; i >= 0; i--) {
-        if ((tools[D.TOOLS[i].id] || 0) > 0) return D.TOOLS[i].id;
-      }
-      return "driver";
+    for (let i = D.TOOLS.length - 1; i >= 0; i--) {
+      if ((tools[D.TOOLS[i].id] || 0) > 0) return D.TOOLS[i].id;
     }
-    return best;
+    return null;
   }
 
-  function spawnWfx(layer, id, x, y) {
+  function playAttack(layer, id, x, y, opt) {
     if (!layer) return;
+    const power = (opt && opt.power) || 1;
     const el = document.createElement("div");
-    el.className = "wfx wfx-" + id;
+    const kind = id || "fist";
+    el.className = "atk atk-" + kind;
     el.style.left = Math.round(x) + "px";
     el.style.top = Math.round(y) + "px";
-    el.style.backgroundImage = "url(assets/weapons/" + id + ".png)";
+    el.style.setProperty("--pow", String(power));
+    el.style.setProperty("--atk", (opt && opt.color) || color(id) || "#d7e4ff");
+    if (id) {
+      const img = document.createElement("img");
+      img.className = "atk-weapon";
+      img.alt = "";
+      img.src = "assets/weapons/" + id + ".png";
+      el.appendChild(img);
+      const vfx = document.createElement("img");
+      vfx.className = "atk-vfx";
+      vfx.alt = "";
+      vfx.src = "assets/vfx/" + id + ".gif?t=" + Date.now();
+      vfx.onerror = () => vfx.remove();
+      el.appendChild(vfx);
+    } else {
+      const fist = document.createElement("i");
+      fist.className = "atk-fist";
+      el.appendChild(fist);
+    }
+    const flash = document.createElement("i");
+    flash.className = "atk-flash";
+    el.appendChild(flash);
+    const arc = document.createElement("i");
+    arc.className = "atk-arc";
+    el.appendChild(arc);
     layer.appendChild(el);
-    while (layer.children.length > 10) layer.firstChild.remove();
-    setTimeout(() => el.remove(), 520);
+    const alive = layer.querySelectorAll(".atk");
+    for (let i = 0; i < alive.length - 5; i++) alive[i].remove();
+    setTimeout(() => el.remove(), 620);
   }
 
-  return { icon, svgFallback, sfx, color, dominant, spawnWfx };
+  return { icon, svgFallback, sfx, color, bestId, playAttack };
 })();

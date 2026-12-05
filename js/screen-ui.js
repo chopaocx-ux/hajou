@@ -106,8 +106,9 @@ window.HScreen = (function () {
       if (!node || !p) return;
       const ratio = p.max > 0 ? Math.max(0, p.hp / p.max) : 0;
       node.style.setProperty("--uhp", ratio.toFixed(3));
-      node.classList.toggle("ui-broken", p.broken);
+      node.classList.toggle("ui-gone", p.broken);
       node.classList.toggle("ui-weak", !p.broken && ratio < 0.28);
+      if (!p.broken) delete node.dataset.shattered;
       node.setAttribute("aria-disabled", p.broken ? "true" : "false");
     });
   }
@@ -118,14 +119,14 @@ window.HScreen = (function () {
     return f.broken || (f.max > 0 && f.hp / f.max < 0.32);
   }
 
-  function hitFlash(id, defs) {
+  function jolt(id, defs) {
     const def = defs.find((d) => d.id === id);
     const node = def ? elFor(def) : null;
-    if (!node) return;
-    node.classList.remove("ui-hit");
+    if (!node || node.classList.contains("ui-gone")) return;
+    node.classList.remove("ui-jolt");
     void node.offsetWidth;
-    node.classList.add("ui-hit");
-    setTimeout(() => node.classList.remove("ui-hit"), 120);
+    node.classList.add("ui-jolt");
+    setTimeout(() => node.classList.remove("ui-jolt"), 180);
   }
 
   function setAim(id) {
@@ -160,7 +161,7 @@ window.HScreen = (function () {
     paint,
     syncRun,
     flashLit,
-    hitFlash,
+    jolt,
     setAim,
     getAim,
     focusName,

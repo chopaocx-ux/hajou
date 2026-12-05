@@ -396,6 +396,7 @@ window.HLocks = (function () {
     el.classList.remove("assemble");
     void el.offsetWidth;
     el.classList.add("assemble");
+    setTimeout(() => el.classList.remove("assemble"), 520);
   }
 
   function frame(el, o) {
@@ -408,9 +409,13 @@ window.HLocks = (function () {
       if (!g) continue;
       const ph = p.max > 0 ? 1 - p.hp / p.max : 1;
       g.style.setProperty("--ph", ph.toFixed(3));
+      if (p.broken) {
+        g.classList.add("gone");
+        g.style.visibility = "hidden";
+      }
       const focused = o.focusId && p.id === o.focusId && !p.broken;
       g.classList.toggle("focus", !!focused);
-      if (g.classList.contains("broken")) continue;
+      if (g.classList.contains("gone") || g.classList.contains("broken")) continue;
       if (type === "iris") {
         const ang = parseFloat(g.dataset.ang || "0");
         const dist = ph * 28 + (focused ? o.pry * 10 : 0);
@@ -419,7 +424,7 @@ window.HLocks = (function () {
     }
     const alive = (sel) => {
       const g = svg.querySelector(sel);
-      if (!g || g.classList.contains("broken")) return null;
+      if (!g || g.classList.contains("gone") || g.classList.contains("broken")) return null;
       return g;
     };
     if (type === "padlock") {
@@ -498,7 +503,7 @@ window.HLocks = (function () {
       }
     } else if (type === "keypad") {
       svg.querySelectorAll(".part").forEach((g) => {
-        if (g.classList.contains("broken")) return;
+        if (g.classList.contains("gone") || g.classList.contains("broken")) return;
         if (g.dataset.part === o.focusId && o.pry > 0.02) {
           g.style.transform = `translateY(${(o.pry * 7).toFixed(1)}px)`;
         } else {
@@ -522,15 +527,22 @@ window.HLocks = (function () {
     if (glow) glow.style.opacity = (o.dmg * 0.75).toFixed(3);
   }
 
+  function dent(el, partId) {
+    const g = el.querySelector(`[data-part="${partId}"]`);
+    if (!g || g.classList.contains("gone")) return;
+    g.classList.remove("dent");
+    void g.getBoundingClientRect();
+    g.classList.add("dent");
+    setTimeout(() => g.classList.remove("dent"), 160);
+  }
+
   function eject(el, partId) {
     const g = el.querySelector(`[data-part="${partId}"]`);
-    if (!g) return;
-    const ang = Math.random() * Math.PI * 2;
-    const dist = 36 + Math.random() * 70;
-    g.style.setProperty("--ex", `${Math.cos(ang) * dist}px`);
-    g.style.setProperty("--ey", `${Math.sin(ang) * dist + 20}px`);
-    g.style.setProperty("--er", `${Math.random() * 80 - 40}deg`);
-    g.classList.add("broken");
+    if (!g || g.classList.contains("gone")) return null;
+    const box = g.getBoundingClientRect();
+    g.classList.add("gone");
+    g.style.visibility = "hidden";
+    return box;
   }
 
   function icon(toolId) {
@@ -552,5 +564,5 @@ window.HLocks = (function () {
     return `<svg class="tool-ico" viewBox="0 0 64 64" fill="currentColor">${paths[toolId] || ""}</svg>`;
   }
 
-  return { mount, frame, eject, icon };
+  return { mount, frame, eject, dent, icon };
 })();

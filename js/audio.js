@@ -102,44 +102,50 @@ window.HAudio = (function () {
     } else if (kind === "ui") {
       noise(0.08, 0.45, 520 + Math.random() * 120, 1);
       tone(880, 0.06, "square", 0.03, 0.5);
+    } else if (kind === "break") {
+      noise(0.22, 0.9, 180, 0.35);
+      noise(0.12, 0.7, 900, 0.6);
+      tone(90, 0.16, "triangle", 0.1, 0.4);
     } else if (kind === "w_driver") {
-      tone(220, 0.04, "square", 0.05, 0.4);
-      noise(0.05, 0.5, 300, 0.8);
+      noise(0.07, 0.85, 240, 0.7);
+      tone(180, 0.06, "square", 0.09, 0.35);
+      tone(520, 0.04, "square", 0.04, 0.5);
     } else if (kind === "w_bar") {
-      noise(0.04, 0.6, 900, 0.5);
-      tone(120, 0.07, "sawtooth", 0.04, 1.8);
+      noise(0.045, 0.95, 1400, 0.45);
+      tone(90, 0.08, "sawtooth", 0.07, 2.2);
     } else if (kind === "w_hammer") {
-      noise(0.1, 0.7, 160, 0.4);
-      tone(80, 0.12, "triangle", 0.07, 0.45);
+      noise(0.14, 0.95, 110, 0.35);
+      tone(70, 0.16, "triangle", 0.12, 0.4);
     } else if (kind === "w_wedge") {
-      noise(0.08, 0.55, 240, 0.6);
-      tone(140, 0.1, "sawtooth", 0.05, 0.6);
+      noise(0.09, 0.75, 320, 0.8);
+      tone(160, 0.1, "sawtooth", 0.08, 0.45);
     } else if (kind === "w_drill") {
-      tone(180, 0.14, "sawtooth", 0.04);
-      noise(0.14, 0.35, 420, 1.2);
+      tone(240, 0.16, "sawtooth", 0.07, 1.4);
+      noise(0.16, 0.55, 700, 1.4);
     } else if (kind === "w_jack") {
-      noise(0.12, 0.5, 90, 0.3);
-      tone(60, 0.18, "triangle", 0.06, 1.2);
+      noise(0.16, 0.8, 80, 0.28);
+      tone(55, 0.2, "triangle", 0.1, 1.35);
     } else if (kind === "w_press") {
-      noise(0.16, 0.65, 70, 0.2);
-      tone(50, 0.2, "sine", 0.07, 0.7);
+      noise(0.2, 0.9, 60, 0.18);
+      tone(42, 0.22, "sine", 0.12, 0.55);
     } else if (kind === "w_torch") {
-      noise(0.1, 0.5, 600, 0.9);
-      tone(400, 0.08, "sawtooth", 0.04, 1.6);
+      noise(0.14, 0.7, 880, 0.7);
+      tone(360, 0.1, "sawtooth", 0.06, 1.8);
     } else if (kind === "w_ram") {
-      noise(0.18, 0.8, 120, 0.35);
-      tone(55, 0.22, "triangle", 0.08, 0.5);
+      noise(0.22, 1, 90, 0.25);
+      tone(48, 0.24, "triangle", 0.12, 0.42);
     } else if (kind === "w_line") {
-      noise(0.08, 0.4, 320, 0.7);
-      tone(200, 0.06, "square", 0.03, 0.55);
-      tone(260, 0.06, "square", 0.03, 0.55);
+      noise(0.06, 0.6, 500, 0.9);
+      tone(280, 0.05, "square", 0.05, 0.5);
+      tone(420, 0.05, "square", 0.04, 0.5);
     } else if (kind === "w_fork") {
-      tone(440, 0.12, "sine", 0.05);
-      tone(660, 0.1, "sine", 0.04, 1.2);
+      tone(330, 0.14, "sine", 0.08);
+      tone(660, 0.12, "sine", 0.06, 1.4);
+      noise(0.08, 0.4, 1200, 1.2);
     } else if (kind === "w_crew") {
-      noise(0.2, 0.75, 100, 0.25);
-      tone(70, 0.15, "sawtooth", 0.06, 0.4);
-      tone(40, 0.25, "triangle", 0.05);
+      noise(0.28, 1, 90, 0.22);
+      tone(60, 0.18, "sawtooth", 0.1, 0.35);
+      tone(36, 0.3, "triangle", 0.08);
     }
   }
 
