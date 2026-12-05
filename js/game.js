@@ -118,6 +118,7 @@
       started: false,
       ui: {},
       finaleArmed: false,
+      finaleLeft: 0,
       ended: false,
       notifs: null,
     };
@@ -283,6 +284,12 @@
     return baseClick() * chargeMul * 0.8;
   }
 
+  function weaponIndex() {
+    const id = selectedId();
+    if (!id) return -1;
+    return D.TOOLS.findIndex((t) => t.id === id);
+  }
+
   function designedHp() {
     const tap = Math.max(1e-9, strikeLock(0));
     const pry = Math.max(tap * 2, strikeLock(1));
@@ -290,10 +297,16 @@
     let blows = 1.7;
     if (depth === 1) blows = 2.55;
     else if (depth === 2) blows = 2.9;
-    else if (depth >= 3) blows = 3.2 + Math.min(0.75, (depth - 3) * 0.02);
+    else if (depth >= 3) blows = 3.2 + Math.min(0.55, (depth - 3) * 0.012);
+    const wi = weaponIndex();
+    if (wi >= 8) blows *= Math.pow(0.72, wi - 7);
+    if (run.finaleArmed) blows = Math.min(blows, 0.48);
     const tex = 1 + (run.layer % 4) * 0.035;
     let hp = pry * blows * tex;
-    hp = Math.max(hp, tap * (depth <= 0 ? 12 : 18));
+    let floorTaps = depth <= 0 ? 12 : 18;
+    if (wi >= 8) floorTaps *= Math.pow(0.72, wi - 7);
+    if (run.finaleArmed) floorTaps = Math.min(floorTaps, 2.4);
+    hp = Math.max(hp, tap * floorTaps);
     hp *= (mut().hp || 1) * (fx.hp || 1);
     if (!(hp > 0) || !isFinite(hp)) return 12;
     return hp;
@@ -382,6 +395,16 @@
     return D.TOOLS.every((t) => unlocked(t.id));
   }
 
+  function armFinale(announceIt) {
+    if (!allWeapons() || run.ended || run.finaleArmed) return;
+    run.finaleArmed = true;
+    run.finaleLeft = 4;
+    recalc();
+    retuneLayer();
+    window.HScreen.build(run, run.layerMax, UI, { fresh: false });
+    if (announceIt) toast("画面が軋む");
+  }
+
   function hasLivingLock() {
     return run.parts.some((p) => !p.broken && p.hp > 0);
   }
@@ -394,11 +417,13 @@
     meta.stats.layers++;
     if (mut().id !== "none") meta.stats.mutaClears++;
     const prevGen = run.gen;
-    const endNow = run.layer >= 11 && run.finaleArmed && allWeapons();
-    if (endNow) {
-      run.ended = true;
-      if (run.gen + 1 > meta.stats.gen) meta.stats.gen = run.gen + 1;
-      return { name, milestone: "", genUp: true, ended: true };
+    if (run.finaleArmed && allWeapons()) {
+      run.finaleLeft = Math.max(0, (run.finaleLeft || 1) - 1);
+      if (run.finaleLeft <= 0) {
+        run.ended = true;
+        if (run.gen + 1 > meta.stats.gen) meta.stats.gen = run.gen + 1;
+        return { name, milestone: "", genUp: true, ended: true };
+      }
     }
     run.layer++;
     if (run.layer >= 12) {
@@ -407,7 +432,6 @@
       if (run.gen > meta.stats.gen) meta.stats.gen = run.gen;
     }
     const info = { name, milestone: milestoneText(clearedCount()), genUp: run.gen > prevGen, ended: false };
-    if (run.layer === 0 && allWeapons()) run.finaleArmed = true;
     rollLayerParts();
     return info;
   }
@@ -455,7 +479,8 @@
     const breaks = [];
     const info = [];
     let guard = 0;
-    while (left > 1e-6 && clears < CARRY_CAP && !run.ended && guard++ < 48) {
+    const cap = run.finaleArmed ? 2 : CARRY_CAP;
+    while (left > 1e-6 && clears < cap && !run.ended && guard++ < 48) {
       const t = targetPart();
       if (!t || !(t.hp > 0)) {
         if (t) {
@@ -913,7 +938,7 @@
     run.force -= tool.cost;
     run.tools[id] = 1;
     run.weapon = id;
-    if (run.layer === 0 && allWeapons()) run.finaleArmed = true;
+    if (allWeapons()) armFinale(true);
     if (meta.tutorial < 2) meta.tutorial = 2;
     recalc();
     window.HAudio.play(window.HWeapons.sfx(id));
@@ -1540,7 +1565,15 @@
     if (!run.weapon || !unlocked(run.weapon)) run.weapon = bestWeapon();
     if (typeof run.ended !== "boolean") run.ended = false;
     if (typeof run.finaleArmed !== "boolean") run.finaleArmed = false;
-    if (!run.ended && run.layer === 0 && allWeapons()) run.finaleArmed = true;
+    if (typeof run.finaleLeft !== "number" || run.finaleLeft < 0) run.finaleLeft = 0;
+    if (!run.ended && allWeapons()) {
+      if (!run.finaleArmed) {
+        run.finaleArmed = true;
+        run.finaleLeft = 4;
+      } else if (!(run.finaleLeft > 0)) {
+        run.finaleLeft = Math.max(2, Math.min(4, 12 - (run.layer | 0)));
+      }
+    }
     if (!run.ui || typeof run.ui !== "object" || Array.isArray(run.ui)) run.ui = {};
     if (!Array.isArray(run.parts)) run.parts = [];
     if (!D.MUTATORS.some((m) => m.id === run.mutator)) run.mutator = "none";
@@ -1919,6 +1952,7 @@
       run.gen = Math.max(1, run.gen);
       run.layer = 11;
       run.finaleArmed = true;
+      run.finaleLeft = 1;
       run.ended = false;
       screen.classList.remove("ended");
       const endEl = $("ending");

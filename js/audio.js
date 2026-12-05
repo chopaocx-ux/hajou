@@ -1,9 +1,40 @@
-/* 破錠 — 効果音。外部ファイルは使わない */
+/* 破錠 — 効果音。武装はファイル、それ以外は合成 */
 window.HAudio = (function () {
+  const CLIPS = {
+    w_driver: "assets/audio/se/se_w_driver.mp3",
+    w_bar: "assets/audio/se/se_w_bar.mp3",
+    w_hammer: "assets/audio/se/se_w_hammer.mp3",
+    w_wedge: "assets/audio/se/se_w_wedge.mp3",
+    w_drill: "assets/audio/se/se_w_drill.mp3",
+    w_jack: "assets/audio/se/se_w_jack.mp3",
+    w_press: "assets/audio/se/se_w_press.mp3",
+    w_torch: "assets/audio/se/se_w_torch.mp3",
+    w_ram: "assets/audio/se/se_w_ram.mp3",
+    w_line: "assets/audio/se/se_w_line.mp3",
+    w_fork: "assets/audio/se/se_w_fork.mp3",
+    w_crew: "assets/audio/se/se_w_crew.mp3",
+  };
+  const clipNodes = {};
   let ctx = null;
   let master = null;
   let noiseBuf = null;
   let enabled = true;
+
+  function playClip(kind) {
+    const src = CLIPS[kind];
+    if (!src) return false;
+    let a = clipNodes[kind];
+    if (!a) {
+      a = new Audio(src);
+      a.preload = "auto";
+      clipNodes[kind] = a;
+    }
+    a.volume = 0.82;
+    try { a.currentTime = 0; } catch (e) { /* まだ読めていない */ }
+    const pending = a.play();
+    if (pending && pending.catch) pending.catch(() => {});
+    return true;
+  }
 
   function ac() {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -65,6 +96,7 @@ window.HAudio = (function () {
       ac();
       return;
     }
+    if (playClip(kind)) return;
     if (kind === "tap") {
       noise(0.045, 0.55, 190 + Math.random() * 80, 0.6);
       tone(160 + Math.random() * 30, 0.05, "triangle", 0.08, 0.6);
