@@ -28,6 +28,8 @@
     minLayerSeconds: 0,
     battRegen: 0.12,
   };
+  const CARRY_CAP = 3;
+  const SHARD_CAP = 16;
 
   const $ = (id) => document.getElementById(id);
   const screen = $("screen");
@@ -115,6 +117,9 @@
       battery: 84,
       started: false,
       ui: {},
+      finaleArmed: false,
+      ended: false,
+      notifs: null,
     };
   }
 
@@ -271,17 +276,36 @@
     return window.HScreen.flashLit();
   }
 
+  function strikeLock(charge) {
+    const pry = fx.pry || 1;
+    const perfect = charge >= TUNE.perfect;
+    const chargeMul = charge < 0.12 ? 1 : (1 + charge * 4 * pry) * (perfect ? TUNE.perfectBonus : 1);
+    return baseClick() * chargeMul * 0.8;
+  }
+
   function designedHp() {
-    const m = mut();
-    const n = D.BASE_HP[run.layer] * Math.pow(TUNE.genHp, run.gen) * (m.hp || 1) * (fx.hp || 1);
-    if (!(n > 0) || !isFinite(n)) return Math.max(8, D.BASE_HP[run.layer] || 26);
-    return Math.max(8, n);
+    const tap = Math.max(1e-9, strikeLock(0));
+    const pry = Math.max(tap * 2, strikeLock(1));
+    const depth = clearedCount();
+    let blows = 1.7;
+    if (depth === 1) blows = 2.55;
+    else if (depth === 2) blows = 2.9;
+    else if (depth >= 3) blows = 3.2 + Math.min(0.75, (depth - 3) * 0.02);
+    const tex = 1 + (run.layer % 4) * 0.035;
+    let hp = pry * blows * tex;
+    hp = Math.max(hp, tap * (depth <= 0 ? 12 : 18));
+    hp *= (mut().hp || 1) * (fx.hp || 1);
+    if (!(hp > 0) || !isFinite(hp)) return 12;
+    return hp;
   }
 
   function retuneLayer() {
     if (!run.parts.length || !(run.layerMax > 0)) return;
     const designed = designedHp();
-    if (run.layerMax <= designed * 1.2) return;
+    const ratio = run.layerMax / designed;
+    if (ratio > 0.55 && ratio < 1.8) return;
+    const left = hpLeft();
+    if (ratio < 0.55 && left / run.layerMax < 0.2) return;
     const scale = designed / run.layerMax;
     run.parts.forEach((p) => {
       p.max *= scale;
@@ -324,7 +348,7 @@
     return (t.weak && flashOn() ? "急所 " : "狙い ") + t.name;
   }
 
-  function buildParts() {
+  function rollLayerParts() {
     recalc();
     const m = mut();
     let parts = layerDef().parts.map((p) => ({ ...p }));
@@ -345,15 +369,24 @@
     });
     run.parts = parts;
     run.layerMax = total;
-    window.HScreen.build(run, total, UI, { fresh: true });
+  }
+
+  function buildParts() {
+    rollLayerParts();
+    window.HScreen.build(run, run.layerMax, UI, { fresh: true });
+    rollNotifs();
     uiWipedLayer = false;
+  }
+
+  function allWeapons() {
+    return D.TOOLS.every((t) => unlocked(t.id));
   }
 
   function hasLivingLock() {
     return run.parts.some((p) => !p.broken && p.hp > 0);
   }
 
-  function layerCleared() {
+  function clearLayerState() {
     const name = layerTitle();
     const type = layerDef().type;
     addForce(run.layerMax * TUNE.layerBonus);
@@ -361,26 +394,46 @@
     meta.stats.layers++;
     if (mut().id !== "none") meta.stats.mutaClears++;
     const prevGen = run.gen;
+    const endNow = run.layer >= 11 && run.finaleArmed && allWeapons();
+    if (endNow) {
+      run.ended = true;
+      if (run.gen + 1 > meta.stats.gen) meta.stats.gen = run.gen + 1;
+      return { name, milestone: "", genUp: true, ended: true };
+    }
     run.layer++;
     if (run.layer >= 12) {
       run.layer = 0;
       run.gen++;
       if (run.gen > meta.stats.gen) meta.stats.gen = run.gen;
     }
-    const info = { name, milestone: milestoneText(clearedCount()), genUp: run.gen > prevGen };
-    buildParts();
+    const info = { name, milestone: milestoneText(clearedCount()), genUp: run.gen > prevGen, ended: false };
+    if (run.layer === 0 && allWeapons()) run.finaleArmed = true;
+    rollLayerParts();
     return info;
   }
 
   function salvageStuck() {
+    if (run.ended) return false;
     if (hasLivingLock() && lockEl.querySelector("svg")) return false;
+    const hadBrokenUi = window.HScreen.partsList().some((p) => p.broken);
     let info = null;
-    if (!hasLivingLock() && run.parts.length) info = layerCleared();
-    if (!hasLivingLock()) buildParts();
+    if (!hasLivingLock() && run.parts.length) info = clearLayerState();
+    if (run.ended) {
+      shatterLockWhole();
+      lockEl.innerHTML = "";
+      showEnding(false);
+      save();
+      return true;
+    }
+    if (!hasLivingLock()) rollLayerParts();
     mountLock();
     window.HScreen.restoreLayer(run, run.layerMax, UI);
     window.HScreen.setAim("lock");
+    if (info || hadBrokenUi) rollNotifs();
     if (info) {
+      lockEl.classList.remove("assemble");
+      void lockEl.offsetWidth;
+      lockEl.classList.add("assemble");
       announce(info.genUp ? "第" + (run.gen + 1) + "世代" : info.name, info.genUp ? "世代が進んだ" : "外れた");
       toast(info.name + "が外れた");
       if (info.milestone) toast(info.milestone);
@@ -396,14 +449,13 @@
     meta.lifetimeForce += n;
   }
 
-  function applyDamage(amount, opt) {
-    const maxClears = opt && opt.maxClears != null ? opt.maxClears : 8;
+  function applyDamage(amount) {
     let left = amount;
     let clears = 0;
     const breaks = [];
     const info = [];
     let guard = 0;
-    while (left > 1e-6 && clears < maxClears && guard++ < 4000) {
+    while (left > 1e-6 && clears < CARRY_CAP && !run.ended && guard++ < 48) {
       const t = targetPart();
       if (!t || !(t.hp > 0)) {
         if (t) {
@@ -412,7 +464,7 @@
         }
         if (!hasLivingLock()) {
           if (!run.parts.length) break;
-          info.push(layerCleared());
+          info.push(clearLayerState());
           clears++;
           continue;
         }
@@ -430,7 +482,7 @@
         breaks.push(t);
         meta.stats.parts++;
         if (!hasLivingLock()) {
-          info.push(layerCleared());
+          info.push(clearLayerState());
           clears++;
         }
       }
@@ -444,13 +496,18 @@
     renderPips();
   }
 
+  function trimFx(sel, cap) {
+    const nodes = wfxLayer.querySelectorAll(sel);
+    for (let i = 0; i < nodes.length - cap; i++) nodes[i].remove();
+  }
+
   function shatterBox(rect, color) {
     if (!rect || rect.width < 1) return;
     const host = screen.getBoundingClientRect();
     const cx = rect.left - host.left + rect.width / 2;
     const cy = rect.top - host.top + rect.height / 2;
-    const n = Math.min(26, 12 + Math.round((rect.width * rect.height) / 1400));
-    for (let i = 0; i < n && particles.length < 240; i++) {
+    const n = Math.min(12, 6 + Math.round((rect.width * rect.height) / 2800));
+    for (let i = 0; i < n && particles.length < 80; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 180 + Math.random() * 380;
       particles.push({
@@ -470,7 +527,8 @@
         kind: "shard",
       });
     }
-    burstAt({ x: cx, y: cy }, 16, "#fff", 260);
+    burstAt({ x: cx, y: cy }, 10, "#fff", 220);
+    if (wfxLayer.querySelectorAll(".break-ring").length >= 5) return;
     const ring = document.createElement("i");
     ring.className = "break-ring";
     ring.style.left = cx + "px";
@@ -485,11 +543,19 @@
     node.dataset.shattered = "1";
     node.classList.add("ui-gone");
     if (rect.width < 2 || rect.height < 2) return;
+    const accent = getComputedStyle(screen).getPropertyValue("--accent").trim() || "#ffd0a8";
+    trimFx(".shatter-shard", SHARD_CAP);
+    const budget = SHARD_CAP - wfxLayer.querySelectorAll(".shatter-shard").length;
+    if (budget < 2 || reduceMotion) {
+      shatterBox(rect, accent);
+      return;
+    }
     const host = screen.getBoundingClientRect();
-    const cols = Math.max(3, Math.min(6, Math.round(rect.width / 34)));
-    const rows = Math.max(2, Math.min(5, Math.round(rect.height / 26)));
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
+    const cols = Math.min(3, Math.max(2, Math.round(rect.width / 52)));
+    const rows = Math.min(2, Math.max(1, Math.round(rect.height / 40)));
+    let left = budget;
+    for (let y = 0; y < rows && left > 0; y++) {
+      for (let x = 0; x < cols && left > 0; x++) {
         const shard = node.cloneNode(true);
         shard.removeAttribute("id");
         shard.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
@@ -502,17 +568,36 @@
         const cw = 100 / cols;
         const ch = 100 / rows;
         shard.style.clipPath = "inset(" + (y * ch).toFixed(2) + "% " + ((cols - 1 - x) * cw).toFixed(2) + "% " + ((rows - 1 - y) * ch).toFixed(2) + "% " + (x * cw).toFixed(2) + "%)";
-        const dx = (x - (cols - 1) / 2) * (40 + Math.random() * 56);
-        const dy = -40 - Math.random() * 110 + y * 22;
+        const dx = (x - (cols - 1) / 2) * (36 + Math.random() * 40);
+        const dy = -30 - Math.random() * 80 + y * 18;
         shard.style.setProperty("--dx", dx.toFixed(0) + "px");
-        shard.style.setProperty("--dy", (dy + 160).toFixed(0) + "px");
-        shard.style.setProperty("--rot", ((Math.random() * 160) - 80).toFixed(0) + "deg");
+        shard.style.setProperty("--dy", (dy + 140).toFixed(0) + "px");
+        shard.style.setProperty("--rot", ((Math.random() * 120) - 60).toFixed(0) + "deg");
         wfxLayer.appendChild(shard);
         setTimeout(() => shard.remove(), 820);
+        left--;
       }
     }
-    const accent = getComputedStyle(screen).getPropertyValue("--accent").trim() || "#ffd0a8";
     shatterBox(rect, accent);
+    trimFx(".shatter-shard", SHARD_CAP);
+  }
+
+  function shatterLockWhole() {
+    const rect = lockEl.getBoundingClientRect();
+    const html = lockEl.innerHTML;
+    if (rect.width > 2) shatterBox(rect, "#e7eef8");
+    if (!html || reduceMotion || rect.width < 2) return;
+    wfxLayer.querySelectorAll(".lock-ghost").forEach((n) => n.remove());
+    const host = screen.getBoundingClientRect();
+    const ghost = document.createElement("div");
+    ghost.className = "lock-ghost";
+    ghost.style.left = (rect.left - host.left) + "px";
+    ghost.style.top = (rect.top - host.top) + "px";
+    ghost.style.width = rect.width + "px";
+    ghost.style.height = rect.height + "px";
+    ghost.innerHTML = html;
+    wfxLayer.appendChild(ghost);
+    setTimeout(() => ghost.remove(), 520);
   }
 
   function collapsePart(partId) {
@@ -520,8 +605,47 @@
     if (box) shatterBox(box, "#d5dde6");
   }
 
+  function presentProgress(infoList) {
+    const list = (infoList || []).filter(Boolean);
+    const last = list[list.length - 1];
+    shatterLockWhole();
+    if (run.ended) {
+      lockEl.innerHTML = "";
+      showEnding(false);
+      window.HAudio.play("break");
+      shake(18);
+      buzz([20, 40, 20, 50]);
+      checkAch();
+      save();
+      sheetDirty = true;
+      return;
+    }
+    window.HScreen.restoreLayer(run, run.layerMax, UI);
+    uiWipedLayer = false;
+    window.HScreen.setAim("lock");
+    rollNotifs();
+    mountLock();
+    lockEl.classList.remove("assemble");
+    void lockEl.offsetWidth;
+    lockEl.classList.add("assemble");
+    if (last) {
+      announce(last.genUp ? "第" + (run.gen + 1) + "世代" : last.name, last.genUp ? "世代が進んだ" : "外れた");
+      toast(last.name + "が外れた");
+      if (last.milestone) toast(last.milestone);
+    }
+    window.HAudio.play("layer");
+    shake(16);
+    buzz([18, 36, 18, 36]);
+    burstAt(lockCenter(), 16, "#fff", 220);
+    checkAch();
+    save();
+    sheetDirty = true;
+  }
+
   function onResult(result, punch) {
-    if (result.breaks.length) {
+    if (result.clears > 0) {
+      presentProgress(result.info);
+    } else if (result.breaks.length) {
       result.breaks.forEach((b) => collapsePart(b.id));
       window.HAudio.play("break");
       shake(10);
@@ -530,23 +654,6 @@
       if (result.breaks.length === 1) floatText(result.breaks[0].name, "part", c.x, c.y);
       else floatText(result.breaks.length + "箇所", "part", c.x, c.y);
       checkAch();
-    }
-    if (result.clears > 0) {
-      const last = result.info[result.info.length - 1];
-      window.HScreen.restoreLayer(run, run.layerMax, UI);
-      uiWipedLayer = false;
-      window.HScreen.setAim("lock");
-      mountLock();
-      announce(last.genUp ? "第" + (run.gen + 1) + "世代" : last.name, last.genUp ? "世代が進んだ" : "外れた");
-      toast(last.name + "が外れた");
-      if (last.milestone) toast(last.milestone);
-      window.HAudio.play("layer");
-      shake(16);
-      buzz([18, 36, 18, 36]);
-      burstAt(lockCenter(), 28, "#fff", 240);
-      checkAch();
-      save();
-      sheetDirty = true;
     }
     if (punch) {
       const c = pointer.x ? pointer : lockCenter();
@@ -592,7 +699,65 @@
     checkAch();
   }
 
-  function produce(n, punch, opt) {
+  function pickFresh(list, prev) {
+    if (!list || !list.length) return "";
+    if (list.length === 1) return list[0];
+    let i = Math.floor(Math.random() * list.length);
+    if (list[i] === prev) i = (i + 1) % list.length;
+    return list[i];
+  }
+
+  function applyNotifs(n) {
+    if (!n) return;
+    const head = $("notifHead");
+    if (head) head.textContent = n.head || "";
+    [
+      ["card0Title", n.mTitle], ["card0Body", n.mBody], ["card0Time", n.mTime],
+      ["card1Title", n.aTitle], ["card1Body", n.aBody], ["card1Time", n.aTime],
+      ["card2Title", n.cTitle], ["card2Body", n.cBody], ["card2Time", n.cTime],
+    ].forEach(([id, text]) => {
+      const el = $(id);
+      if (el) el.textContent = text || "";
+    });
+  }
+
+  function rollNotifs() {
+    const N = D.NOTIFS;
+    if (!N) return;
+    const prev = run.notifs || {};
+    const mTime = pickFresh(N.times, prev.mTime);
+    let aTime = pickFresh(N.times, mTime);
+    if (aTime === mTime) aTime = pickFresh(N.times, aTime);
+    run.notifs = {
+      head: pickFresh(N.head, prev.head),
+      mTitle: pickFresh(N.messageTitle, prev.mTitle),
+      mBody: pickFresh(N.message, prev.mBody),
+      mTime,
+      aTitle: pickFresh(N.mailTitle, prev.aTitle),
+      aBody: pickFresh(N.mail, prev.aBody),
+      aTime,
+      cTitle: pickFresh(N.calTitle, prev.cTitle),
+      cBody: pickFresh(N.calendar, prev.cBody),
+      cTime: pickFresh(N.calWhen, prev.cTime),
+    };
+    applyNotifs(run.notifs);
+  }
+
+  function showEnding(immediate) {
+    run.ended = true;
+    screen.classList.add("ended");
+    if (shopOpen) closeShop();
+    const reveal = () => {
+      if (!run.ended) return;
+      const el = $("ending");
+      if (el) el.hidden = false;
+    };
+    if (immediate || reduceMotion) reveal();
+    else setTimeout(reveal, 420);
+  }
+
+  function produce(n, punch) {
+    if (run.ended) return;
     if (!(n > 0) || !isFinite(n)) return;
     let aim = window.HScreen.getAim();
     if (aim !== "lock") {
@@ -625,11 +790,12 @@
     }
     if (uiBreaks.length) onUiBreaks(uiBreaks);
     window.HScreen.paint(UI);
-    const result = applyDamage(toLock, opt);
+    const result = applyDamage(toLock);
     onResult(result, punch);
   }
 
   function strike(charge) {
+    if (run.ended) return;
     run.started = true;
     const now = performance.now();
     const dt = now - lastHitAt;
@@ -747,6 +913,7 @@
     run.force -= tool.cost;
     run.tools[id] = 1;
     run.weapon = id;
+    if (run.layer === 0 && allWeapons()) run.finaleArmed = true;
     if (meta.tutorial < 2) meta.tutorial = 2;
     recalc();
     window.HAudio.play(window.HWeapons.sfx(id));
@@ -823,6 +990,9 @@
     if (clearedCount() < 3 || gain < 1) return;
     meta.marks += gain;
     meta.stats.prestiges++;
+    screen.classList.remove("ended");
+    const endEl = $("ending");
+    if (endEl) endEl.hidden = true;
     const next = defaultRun();
     next.mutator = pickMut || "none";
     const ranks = Math.max(0, meta.tree.starter || 0);
@@ -1055,7 +1225,7 @@
   }
 
   function burstAt(p, n, color, speed) {
-    for (let i = 0; i < n && particles.length < 150; i++) {
+    for (let i = 0; i < n && particles.length < 100; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = speed * (0.35 + Math.random() * 0.8);
       particles.push({
@@ -1154,6 +1324,11 @@
           const pct = Math.max(0, Math.min(100, (run.force / tool.cost) * 100));
           bar.style.width = pct.toFixed(1) + "%";
         }
+        const wait = row.querySelector(".wait");
+        if (wait) {
+          const remain = tool.cost - run.force;
+          wait.textContent = remain > 1e-6 ? "あと " + format(remain) : "解除できる";
+        }
       });
       sheetBody.querySelectorAll('[data-act="pick"]').forEach((row) => {
         row.classList.toggle("on", row.dataset.id === sel);
@@ -1195,7 +1370,7 @@
           <span class="name">${esc(t.name)}</span>
           <span class="term">${esc(t.term)}</span>
           <span class="line">${esc(t.line)}</span>
-          <span class="sub">未解除 · 打撃 ${dmg}</span>
+          <span class="sub">打撃 ${dmg} · <span class="wait">${run.force + 1e-6 >= t.cost ? "解除できる" : "あと " + format(Math.max(0, t.cost - run.force))}</span></span>
           <span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span>
         </span>
         <span class="price">${format(t.cost)}</span>
@@ -1310,6 +1485,7 @@
   }
 
   function applyOffline(dt) {
+    if (run.ended) return;
     recalc();
     const cap = TUNE.offlineCap + (fx.offlineAdd || 0);
     const t = Math.min(Math.max(0, dt), cap);
@@ -1362,6 +1538,9 @@
     });
     if (!run.upgrades || typeof run.upgrades !== "object" || Array.isArray(run.upgrades)) run.upgrades = {};
     if (!run.weapon || !unlocked(run.weapon)) run.weapon = bestWeapon();
+    if (typeof run.ended !== "boolean") run.ended = false;
+    if (typeof run.finaleArmed !== "boolean") run.finaleArmed = false;
+    if (!run.ended && run.layer === 0 && allWeapons()) run.finaleArmed = true;
     if (!run.ui || typeof run.ui !== "object" || Array.isArray(run.ui)) run.ui = {};
     if (!Array.isArray(run.parts)) run.parts = [];
     if (!D.MUTATORS.some((m) => m.id === run.mutator)) run.mutator = "none";
@@ -1414,7 +1593,7 @@
   }
 
   function beginHold(e) {
-    if (shopOpen) return;
+    if (run.ended || shopOpen) return;
     holding = true;
     holdStart = performance.now();
     if (e) pointer = relPoint(e);
@@ -1490,6 +1669,9 @@
     resizeCanvas();
     if (offline > 8) applyOffline(offline);
     salvageStuck();
+    if (!run.notifs) rollNotifs();
+    else applyNotifs(run.notifs);
+    if (run.ended) showEnding(true);
     requestAnimationFrame(frame);
     save();
   }
@@ -1498,7 +1680,7 @@
     const el = $(def.el);
     if (!el) return;
     el.addEventListener("pointerdown", (e) => {
-      if (shopOpen) return;
+      if (run.ended || shopOpen) return;
       const p = window.HScreen.byId(def.id);
       if (p && p.broken) return;
       e.preventDefault();
@@ -1521,7 +1703,7 @@
   UI.forEach(bindUiTarget);
 
   lockEl.addEventListener("pointerdown", (e) => {
-    if (shopOpen) return;
+    if (run.ended || shopOpen) return;
     e.preventDefault();
     window.HScreen.setAim("lock");
     holdTarget = "lock";
@@ -1543,7 +1725,7 @@
       return;
     }
     if (e.target.closest("#optPanel, #toolsBtn, #sheet, #scrim")) return;
-    if (shopOpen) return;
+    if (run.ended || shopOpen) return;
     if (e.target.closest("#lock")) return;
     const ui = e.target.closest(".ui-target");
     if (ui && !ui.classList.contains("ui-gone")) {
@@ -1560,6 +1742,7 @@
 
   toolsBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    if (run.ended) return;
     window.HAudio.unlock();
     toggleShop();
   });
@@ -1668,6 +1851,10 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if (run.ended && (e.code === "Space" || e.code === "KeyF" || e.code === "KeyC" || e.code === "KeyE")) {
+      e.preventDefault();
+      return;
+    }
     if (e.code === "Space") {
       if (e.repeat) return;
       if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
@@ -1723,8 +1910,24 @@
     mk("+破力", () => { addForce(Math.max(1000, baseClick() * 80)); paintHud(); });
     mk("層スキップ", () => {
       const left = hpLeft();
-      produce(left + 1, null);
+      produce(left / 0.8 + baseClick(), null);
       paintHud();
+    });
+    mk("結末手前", () => {
+      D.TOOLS.forEach((t) => { run.tools[t.id] = 1; });
+      run.weapon = D.TOOLS[D.TOOLS.length - 1].id;
+      run.gen = Math.max(1, run.gen);
+      run.layer = 11;
+      run.finaleArmed = true;
+      run.ended = false;
+      screen.classList.remove("ended");
+      const endEl = $("ending");
+      if (endEl) endEl.hidden = true;
+      recalc();
+      buildParts();
+      mountLock();
+      paintHud();
+      sheetDirty = true;
     });
     mk("初期化解放", () => {
       run.layer = 3;
@@ -1733,7 +1936,13 @@
       paintHud();
     });
     document.body.appendChild(bar);
-    window.HAJOU = { get meta() { return meta; }, get run() { return run; }, get fx() { return fx; } };
+    window.HAJOU = {
+      get meta() { return meta; },
+      get run() { return run; },
+      get fx() { return fx; },
+      designedHp,
+      baseClick,
+    };
   }
 
   boot();

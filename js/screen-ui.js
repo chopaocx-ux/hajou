@@ -17,14 +17,19 @@ window.HScreen = (function () {
     parts = defs.map((d) => {
       const max = pool * (d.w / sumW);
       const old = fresh ? null : ((run.ui && run.ui[d.id]) || null);
-      const broken = !!(old && old.broken);
-      const hp = broken ? 0 : (old && old.hp > 0 ? Math.min(old.hp, max) : max);
+      let broken = false;
+      let hp = max;
+      if (old) {
+        broken = !!old.broken || !(old.hp > 0);
+        if (!broken && old.max > 0) hp = max * Math.max(0, Math.min(1, old.hp / old.max));
+        else if (broken) hp = 0;
+      }
       return {
         id: d.id,
         name: d.name,
         el: d.el,
         max,
-        hp: broken ? 0 : hp,
+        hp,
         broken,
       };
     });
