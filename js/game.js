@@ -1,6 +1,7 @@
 /* 破錠 — 進行、入力、表示 */
 (function () {
   const D = window.HData;
+  const UI = D.SCREEN_UI;
   const SAVE_KEY = "hajou-v1";
   const COST_R = 1.15;
   const TUNE = {
@@ -39,6 +40,7 @@
   const live = $("live");
   const fxCanvas = $("fx");
   const fxCtx = fxCanvas.getContext("2d");
+  const wfxLayer = $("wfxLayer");
 
   const UNITS = ["", "万", "億", "兆", "京", "垓", "秭", "穣", "溝", "澗", "正", "載"];
 
@@ -54,12 +56,10 @@
   let qtyMode = 1;
   let logMode = "codex";
   let pickMut = "none";
-  let flashUntil = 0;
   let buffs = [];
-  let goldUntil = 0;
-  let nextEventAt = 0;
-  let lastFlavorAt = 0;
-  let cardsDirty = true;
+  let holdTarget = "lock";
+  let wfxT = 0;
+  let uiWipedLayer = false;
   let sheetDirty = true;
   let cpsVis = 0;
   let cpsVisT = 0;
@@ -75,12 +75,6 @@
   let viewH = 1;
   let reduceMotion = false;
 
-  const cardState = [
-    { ico: "💬", title: "メッセージ", body: "「今どこにいるの？」", time: "たった今", hot: false, kind: "" },
-    { ico: "📧", title: "メール", body: "重要なお知らせ", time: "5分前", hot: false, kind: "" },
-    { ico: "📅", title: "カレンダー", body: "15:00 打ち合わせ", time: "", hot: false, kind: "" },
-  ];
-
   function defaultMeta() {
     return {
       marks: 0,
@@ -92,9 +86,9 @@
       tutorial: 0,
       play: 0,
       stats: {
-        clicks: 0, layers: 0, gen: 0, combo: 0, perfects: 0, flashes: 0,
-        camKills: 0, goldens: 0, prestiges: 0, offlines: 0, parts: 0,
-        clock: 0, brownouts: 0, mutaClears: 0, bulks: 0, prys: 0,
+        clicks: 0, layers: 0, gen: 0, combo: 0, perfects: 0, prestiges: 0, offlines: 0, parts: 0,
+        clock: 0, mutaClears: 0, bulks: 0, prys: 0,
+        uiBreaks: 0, uiWipes: 0, uiFlash: 0, uiCam: 0,
       },
       lifetimeForce: 0,
     };
@@ -116,8 +110,7 @@
       layerMax: 1,
       battery: 84,
       started: false,
-      flashReady: 0,
-      camReady: 0,
+      ui: {},
     };
   }
 
@@ -154,7 +147,7 @@
     const bits = [];
     if (i % 4 === 0) bits.push("全体 ×1.8");
     else if (i % 2 === 1) bits.push("打撃 ×1.5");
-    else bits.push("工具 ×1.45");
+    else bits.push("武装 ×1.45");
     if (i % 3 === 0) bits.push("部位 ×1.25");
     return bits.join(" / ");
   }
@@ -174,6 +167,8 @@
     if (f.golden) box.golden *= f.golden;
     if (f.hp) box.hp *= f.hp;
     if (f.tool) box.tool[f.tool] = (box.tool[f.tool] || 1) * f.mult;
+    if (f.uiPart) box.uiPart *= f.uiPart;
+    if (f.uiClick) box.uiClick *= f.uiClick;
   }
 
   function achCount() {
@@ -189,7 +184,7 @@
     const box = {
       click: 1, cps: 1, global: 1, pry: 1, part: 1,
       comboAdd: 0, comboPow: 1, flash: 1, cam: 1, offline: 1,
-      golden: 1, hp: 1, offlineAdd: 0, tool: {},
+      golden: 1, hp: 1, offlineAdd: 0, tool: {}, uiPart: 1, uiClick: 1,
     };
     const c = clearedCount();
     for (let i = 1; i <= c; i++) {
@@ -213,6 +208,7 @@
       else if (node.key === "cam") box.cam *= Math.pow(node.val, rank);
       else if (node.key === "part") box.part *= Math.pow(node.val, rank);
       else if (node.key === "hp") box.hp *= Math.max(0.5, 1 - node.val * rank);
+      else if (node.key === "uiClick") box.uiClick *= Math.pow(node.val, rank);
     });
     box.global *= markMult();
     box.global *= 1 + achCount() * 0.005;
@@ -250,7 +246,7 @@
   }
 
   function flashOn() {
-    return performance.now() < flashUntil;
+    return window.HScreen.flashLit();
   }
 
   function hpLeft() {
@@ -276,6 +272,11 @@
   }
 
   function focusLabel() {
+    const aim = window.HScreen.getAim();
+    if (aim !== "lock") {
+      const nm = window.HScreen.focusName(UI);
+      return "画面 " + nm;
+    }
     if (mut().blind && !flashOn()) return "狙い 不明";
     const t = targetPart();
     if (!t) return "外れた";
@@ -306,6 +307,8 @@
     });
     run.parts = parts;
     run.layerMax = total;
+    window.HScreen.build(run, total, UI);
+    uiWipedLayer = false;
   }
 
   function addForce(n) {
@@ -368,18 +371,17 @@
     window.HLocks.mount(lockEl, layerDef().type, run.parts, "L");
     applyTheme();
     renderPips();
-    cardsDirty = true;
   }
 
   function onResult(result, punch) {
     if (result.clears > 0) {
       const last = result.info[result.info.length - 1];
+    window.HScreen.restoreLayer(run, run.layerMax, UI);
+      uiWipedLayer = false;
       mountLock();
       announce(last.genUp ? "第" + (run.gen + 1) + "世代" : last.name, last.genUp ? "世代が進んだ" : "外れた");
       toast(last.name + "が外れた");
       if (last.milestone) toast(last.milestone);
-      setMail(last.name + "が外れた");
-      setCalendar();
       window.HAudio.play("layer");
       shake(14);
       buzz([18, 36, 18, 36]);
@@ -395,7 +397,6 @@
       burstAt(c, 16, "#ffd78a", 180);
       if (result.breaks.length === 1) {
         floatText(result.breaks[0].name, "part", c.x, c.y);
-        setMail(result.breaks[0].name + "が外れた");
       } else {
         floatText(result.breaks.length + "箇所", "part", c.x, c.y);
       }
@@ -406,7 +407,9 @@
       floatText((punch.perfect ? "決め " : punch.rhythm ? "拍 " : "") + format(punch.amount), punch.perfect ? "perfect" : "", c.x, c.y - 10);
       burstAt(c, punch.perfect ? 18 : 8, punch.perfect ? "#fff6d0" : "#d7e4ff", punch.perfect ? 260 : 140);
       shake(punch.perfect ? 11 : punch.charge > 0.2 ? 7 : 3.5);
-      window.HAudio.play(punch.perfect ? "perfect" : punch.charge > 0.2 ? "pry" : "tap");
+      const wid = window.HWeapons.dominant(run.tools, fx.tool);
+      if (punch.manual) window.HAudio.play(window.HWeapons.sfx(wid));
+      else window.HAudio.play(punch.perfect ? "perfect" : punch.charge > 0.2 ? "pry" : "tap");
       buzz(punch.perfect ? [12, 20, 12] : 8);
       const t = targetPart();
       if (t) {
@@ -420,10 +423,45 @@
     if (result.clears > 0) sheetDirty = true;
   }
 
-  function produce(n, punch) {
+  function onUiBreaks(breaks) {
+    breaks.forEach((b) => {
+      meta.stats.uiBreaks++;
+      if (b.id === "flash") meta.stats.uiFlash++;
+      if (b.id === "camera") meta.stats.uiCam++;
+      addForce(b.max * 0.1 * (fx.uiPart || 1));
+      toast(b.name + "が壊れた");
+      window.HAudio.play("ui");
+      const node = document.getElementById(UI.find((d) => d.id === b.id).el);
+      const r = node ? node.getBoundingClientRect() : lockEl.getBoundingClientRect();
+      const a = screen.getBoundingClientRect();
+      burstAt({ x: r.left - a.left + r.width / 2, y: r.top - a.top + r.height / 2 }, 10, "#ffd0a0", 160);
+      window.HScreen.hitFlash(b.id, UI);
+    });
+    if (!uiWipedLayer && window.HScreen.allBroken()) {
+      uiWipedLayer = true;
+      meta.stats.uiWipes++;
+      addForce(run.layerMax * 0.08);
+      toast("画面が全面崩壊");
+    }
+    checkAch();
+  }
+
+  function produce(n, punch, opt) {
     if (!(n > 0) || !isFinite(n)) return;
     addForce(n);
-    const result = applyDamage(n);
+    const aim = window.HScreen.getAim();
+    let toUi = n * 0.2;
+    let toLock = n * 0.8;
+    if (aim !== "lock") {
+      toUi = n * (fx.uiClick || 1) * buffMult();
+      toLock = n * 0.22;
+    }
+    const uiRes = window.HScreen.applyDamage(toUi, aim);
+    window.HScreen.syncRun(run);
+    if (uiRes.breaks.length) onUiBreaks(uiRes.breaks);
+    window.HScreen.splash(n * 0.06);
+    window.HScreen.paint(UI);
+    const result = applyDamage(toLock, opt);
     onResult(result, punch);
   }
 
@@ -451,11 +489,7 @@
     if (charge >= 0.12) meta.stats.prys++;
     if (perfect) meta.stats.perfects++;
     if (meta.tutorial < 1 && meta.stats.clicks >= 3 && run.clicks >= 3) meta.tutorial = 1;
-    produce(amount, { amount, perfect, rhythm, charge });
-    if (run.clicks === 1) {
-      setCalendar();
-      nextEventAt = performance.now() + 22000;
-    }
+    produce(amount, { amount, perfect, rhythm, charge, manual: true });
     updateHint();
     checkAch();
   }
@@ -531,7 +565,7 @@
     if (req.parts) return "部位 " + req.parts;
     if (req.tool) {
       const t = D.TOOLS.find((x) => x.id === req.tool);
-      return (t ? t.name : "工具") + " ×" + req.n;
+      return (t ? t.name : "武装") + " ×" + req.n;
     }
     return "";
   }
@@ -551,7 +585,7 @@
     if (n >= 10) meta.stats.bulks++;
     if (meta.tutorial < 2) meta.tutorial = 2;
     recalc();
-    window.HAudio.play("buy");
+    window.HAudio.play(window.HWeapons.sfx(id));
     updateHint();
     sheetDirty = true;
     checkAch();
@@ -614,12 +648,6 @@
     run = next;
     combo = 0;
     buffs = [];
-    goldUntil = 0;
-    flashUntil = 0;
-    cardState[0] = { ico: "💬", title: "メッセージ", body: "「今どこにいるの？」", time: "たった今", hot: false, kind: "" };
-    cardState[1] = { ico: "📧", title: "メール", body: "重要なお知らせ", time: "5分前", hot: false, kind: "" };
-    cardState[2] = { ico: "📅", title: "カレンダー", body: "15:00 打ち合わせ", time: "", hot: false, kind: "" };
-    cardsDirty = true;
     buildParts();
     mountLock();
     toast("解除痕 +" + format(gain));
@@ -640,6 +668,10 @@
       case "combo": return meta.stats.combo;
       case "force": return meta.lifetimeForce;
       case "codex": return Object.keys(meta.codex).length;
+      case "uiBreaks": return meta.stats.uiBreaks || 0;
+      case "uiWipes": return meta.stats.uiWipes || 0;
+      case "uiFlash": return meta.stats.uiFlash || 0;
+      case "uiCam": return meta.stats.uiCam || 0;
       default: return meta.stats[metric] || 0;
     }
   }
@@ -692,37 +724,6 @@
     }
   }
 
-  function renderCards() {
-    const box = $("cards");
-    box.replaceChildren();
-    cardState.forEach((c, i) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "card in" + (c.hot ? " hot" : "") + (c.kind === "alarm" ? " alarm" : "");
-      b.dataset.card = String(i);
-      b.innerHTML = `<span class="card-ico">${c.ico}</span><span><span class="card-title">${esc(c.title)}</span><span class="card-body">${esc(c.body)}</span></span><time>${esc(c.time || "")}</time>`;
-      box.appendChild(b);
-    });
-    cardsDirty = false;
-  }
-
-  function setMail(body) {
-    cardState[1].body = body;
-    cardState[1].time = "たった今";
-    cardsDirty = true;
-  }
-
-  function setCalendar() {
-    if (!run.started) return;
-    cardState[2].body = layerDef().name + "を外すと " + milestoneText(clearedCount() + 1);
-    cardState[2].time = "";
-    cardsDirty = true;
-  }
-
-  function showSpec() {
-    return !run.started && run.clicks === 0 && clearedCount() === 0 && run.gen === 0;
-  }
-
   function updateHint() {
     if (meta.tutorial >= 2) {
       hintEl.hidden = true;
@@ -731,7 +732,7 @@
     }
     hintEl.hidden = false;
     if (meta.tutorial >= 1) {
-      hintEl.innerHTML = "下の工具で、手を増やす";
+      hintEl.innerHTML = "下の武装で、手を増やす";
       toolsBtn.classList.add("pulse");
     } else {
       hintEl.textContent = "タップで叩く · 長押しでこじる";
@@ -758,19 +759,21 @@
     const names = buffs.filter((b) => b.until > now).map((b) => b.name);
     if (flashOn()) names.push("照射");
     $("buffs").textContent = names.join("  ");
-    const pct = Math.round(run.battery);
-    $("battPct").textContent = pct + "%";
+    const batt = window.HScreen.byId("battery");
+    const pct = batt && batt.max > 0 ? Math.round((batt.hp / batt.max) * 100) : 84;
+    $("battPct").textContent = batt && batt.broken ? "0%" : pct + "%";
     $("battPct").className = pct < 15 ? "low" : pct < 35 ? "mid" : "";
     const fill = $("battFill");
-    fill.setAttribute("width", String(Math.max(0.4, 20 * run.battery / 100)));
+    fill.setAttribute("width", String(Math.max(0.4, 20 * pct / 100)));
+    screen.classList.toggle("aim-ui", window.HScreen.getAim() !== "lock");
+    screen.classList.toggle("aim-lock", window.HScreen.getAim() === "lock");
+    $("cone").classList.toggle("on", flashOn());
+    $("flashlight").classList.toggle("lit", flashOn());
+    window.HScreen.paint(UI);
     screen.classList.toggle("critical", ratio > 0 && ratio < 0.2);
     const charge = holding ? Math.min(1, (now - holdStart) / (TUNE.pryTime * 1000)) : visualPry;
     lockEl.style.setProperty("--charge", charge.toFixed(3));
     lockEl.classList.toggle("perfect", holding && charge >= TUNE.perfect);
-    $("cone").classList.toggle("on", flashOn());
-    $("flashlight").classList.toggle("on", flashOn());
-    $("flashlight").style.setProperty("--cd", cdFrac(run.flashReady, TUNE.flashCd).toFixed(3));
-    $("camera").style.setProperty("--cd", cdFrac(run.camReady, TUNE.camCd).toFixed(3));
     dealDot.hidden = !hasDeal();
     syncShopNumbers();
     lockEl.setAttribute("aria-label", layerTitle() + " 残り " + Math.round(ratio * 100) + "%");
@@ -975,7 +978,7 @@
       const pct = Math.max(0, Math.min(100, run.force / one * 100));
       const each = owned * t.cps * (fx.tool[t.id] || 1) * fx.cps * fx.global;
       return `<button type="button" class="row ${afford ? "afford" : ""}" data-act="tool" data-id="${t.id}">
-        <span class="ico">${window.HLocks.icon(t.id)}</span>
+        <span class="ico">${window.HWeapons.icon(t.id)}</span>
         <span>
           <span class="name">${esc(t.name)}</span>
           <span class="term">${esc(t.term)}</span>
@@ -986,7 +989,7 @@
         <span class="price">×${Math.max(want, 0)}<small>${format(cost)}</small></span>
       </button>`;
     }).join("");
-    return `<div class="help">タップで叩く。長押しでこじる。ライトは急所、カメラは傷のまとめ割り。工具は置いておいても破力が入る。</div>${qtyHtml()}${rows}`;
+    return `<div class="help">画面をタップして狙いを変える。長押しでこじる。武装は自動で錠と画面を削る。</div>${qtyHtml()}${rows}`;
   }
 
   function renderUps() {
@@ -1023,7 +1026,7 @@
     const picked = D.MUTATORS.find((m) => m.id === pickMut) || D.MUTATORS[0];
     return `<p class="note">解除痕 ${format(meta.marks)}（手持ち ${format(avail)}）<br>補正 ×${markMult().toFixed(2)} · 実績 ×${(1 + achCount() * 0.005).toFixed(2)}<br>今の掟: ${esc(mut().name)}</p>
       ${tree}
-      <p class="note">初期化すると、この周の工具と破力は戻る。痕と図鑑は残る。<br>次に入る痕 +${ready ? format(gain) : "0"}。3層を外すと初期化できる。</p>
+      <p class="note">初期化すると、この周の武装と破力は戻る。痕と図鑑は残る。<br>次に入る痕 +${ready ? format(gain) : "0"}。3層を外すと初期化できる。</p>
       <div class="muta">${muta}</div>
       <p class="note">${esc(picked.desc)}</p>
       <button type="button" class="primary" data-act="prestige" ${ready ? "" : "disabled"}>初期化</button>`;
@@ -1086,7 +1089,7 @@
     shopOpen = false;
     screen.classList.remove("shop-open");
     $("sheet").style.transform = "";
-    toolsBtn.querySelector(".label").textContent = "工具";
+    toolsBtn.querySelector(".label").textContent = "武装";
   }
 
   function toggleShop() {
@@ -1094,115 +1097,10 @@
     else openShop();
   }
 
-  function onFlash() {
-    window.HAudio.unlock();
-    const now = Date.now();
-    if (now < run.flashReady || run.battery < TUNE.flashCost) {
-      window.HAudio.play("deny");
-      $("flashlight").classList.remove("deny");
-      void $("flashlight").offsetWidth;
-      $("flashlight").classList.add("deny");
-      return;
-    }
-    run.battery = Math.max(0, run.battery - TUNE.flashCost);
-    if (run.battery <= 0) meta.stats.brownouts++;
-    flashUntil = performance.now() + TUNE.flashDur * 1000 * fx.flash;
-    run.flashReady = now + TUNE.flashCd * 1000;
-    meta.stats.flashes++;
-    window.HAudio.play("flash");
-    checkAch();
-  }
-
-  function onCamera() {
-    window.HAudio.unlock();
-    const now = Date.now();
-    if (now < run.camReady || run.battery < TUNE.camCost) {
-      window.HAudio.play("deny");
-      $("camera").classList.remove("deny");
-      void $("camera").offsetWidth;
-      $("camera").classList.add("deny");
-      return;
-    }
-    const t = targetPart();
-    const finisher = t && t.hp / t.max <= 0.25;
-    const brokenBefore = run.parts.filter((p) => p.broken).length;
-    const burst = baseClick() * (10 + brokenBefore * 4) * fx.cam * (finisher ? 2.4 : 1) * buffMult();
-    run.battery = Math.max(0, run.battery - TUNE.camCost);
-    run.camReady = now + TUNE.camCd * 1000;
-    const shut = $("shutter");
-    shut.classList.remove("go");
-    void shut.offsetWidth;
-    shut.classList.add("go");
-    window.HAudio.play("shutter");
-    const before = run.parts.filter((p) => p.broken).length;
-    produce(burst, { amount: burst, perfect: !!finisher, rhythm: false, charge: 1 });
-    const after = meta.stats.parts;
-    if (finisher) meta.stats.camKills++;
-    if (before !== undefined) checkAch();
-    toast(finisher ? "急所を撮った" : "傷を撮った");
-  }
-
-  function claimGold() {
-    const amt = Math.max(cps() * 18, baseClick() * 28) * buffMult();
-    goldUntil = 0;
-    cardState[0].hot = false;
-    cardState[0].kind = "";
-    cardState[0].body = "受け取った";
-    cardState[0].time = "たった今";
-    cardsDirty = true;
-    meta.stats.goldens++;
-    window.HAudio.play("gold");
-    produce(amt, { amount: amt, perfect: true, rhythm: false, charge: 1 });
-    checkAch();
-  }
-
-  function acceptAlarm() {
-    buffs.push({ id: "alarm", name: "警報", until: performance.now() + 10000 });
-    cardState[0].hot = false;
-    cardState[0].kind = "";
-    cardState[0].body = "警報が鳴っている";
-    cardsDirty = true;
-    window.HAudio.play("pry");
-  }
-
-  function rollEvent() {
-    if (cardState[0].hot) {
-      nextEventAt = performance.now() + 8000;
-      return;
-    }
-    const r = Math.random();
-    if (r < 0.5) {
-      cardState[0].hot = true;
-      cardState[0].kind = "gold";
-      cardState[0].body = "金色の通知";
-      cardState[0].time = "たった今";
-      goldUntil = performance.now() + 9000;
-      cardsDirty = true;
-    } else if (r < 0.72) {
-      buffs.push({ id: "oil", name: "潤滑", until: performance.now() + 12000 });
-      setMail("きしみが落ちた");
-      toast("潤滑");
-    } else if (r < 0.88) {
-      buffs.push({ id: "rhythm", name: "拍", until: performance.now() + 10000 });
-      toast("拍が合う");
-    } else {
-      cardState[0].hot = true;
-      cardState[0].kind = "alarm";
-      cardState[0].body = "警報。受けると短時間、破力が跳ねる";
-      cardState[0].time = "たった今";
-      goldUntil = performance.now() + 7000;
-      cardsDirty = true;
-    }
-    const gap = (26000 + Math.random() * 20000) * (fx.golden || 1);
-    nextEventAt = performance.now() + gap;
-  }
-
   function tickProd(dt) {
     const gain = cps() * dt * buffMult();
     if (gain > 0) {
-      addForce(gain);
-      const result = applyDamage(gain);
-      if (result.clears || result.breaks.length) onResult(result, null);
+      produce(gain, null);
       cpsVis += gain;
     }
   }
@@ -1213,14 +1111,10 @@
     const t = Math.min(Math.max(0, dt), cap);
     const amount = cps() * t * Math.min(1, TUNE.offlineEff * fx.offline);
     if (!(amount > 0)) return;
-    addForce(amount);
-    const result = applyDamage(amount, { maxClears: 3 });
+    produce(amount, null, { maxClears: 3 });
     meta.stats.offlines++;
-    if (result.clears) mountLock();
     let msg = "留守のあいだに " + format(amount) + " 破力";
-    if (result.clears) msg += "。錠が外れていた";
     toast(msg);
-    setMail(result.clears ? "留守中に錠が外れた" : "留守の破力が入った");
     checkAch();
     save();
   }
@@ -1251,6 +1145,7 @@
       if (typeof run.tools[t.id] !== "number" || run.tools[t.id] < 0) run.tools[t.id] = 0;
     });
     if (!run.upgrades) run.upgrades = {};
+    if (!run.ui || typeof run.ui !== "object") run.ui = {};
     if (!Array.isArray(run.parts)) run.parts = [];
     if (!D.MUTATORS.some((m) => m.id === run.mutator)) run.mutator = "none";
     run.battery = Math.max(0, Math.min(100, run.battery || 0));
@@ -1291,20 +1186,20 @@
 
   function step(dt) {
     if (dt > 0 && dt <= 5) meta.play += dt;
-    run.battery = Math.min(100, run.battery + dt * TUNE.battRegen);
-    if (buffOn("alarm")) run.battery = Math.max(0, run.battery - dt * 1.5);
     buffs = buffs.filter((b) => b.until > performance.now());
-    if (goldUntil && performance.now() > goldUntil && cardState[0].hot) {
-      cardState[0].hot = false;
-      cardState[0].kind = "";
-      cardState[0].body = D.FLAVOR[Math.floor(Math.random() * D.FLAVOR.length)];
-      goldUntil = 0;
-      cardsDirty = true;
-    }
     if (holding) visualPry = Math.min(1, (performance.now() - holdStart) / (TUNE.pryTime * 1000));
     else visualPry += (0 - visualPry) * Math.min(1, dt * 10);
 
     tickProd(dt);
+    wfxT += dt;
+    const rate = cps() * buffMult();
+    if (rate > 0 && wfxT > 0.42) {
+      const wid = window.HWeapons.dominant(run.tools, fx.tool);
+      const c = lockCenter();
+      window.HWeapons.spawnWfx(wfxLayer, wid, c.x, c.y - 8);
+      if (Math.random() < 0.28) window.HAudio.play(window.HWeapons.sfx(wid));
+      wfxT = 0;
+    }
     cpsVisT += dt;
     if (cpsVisT > 0.55 && cpsVis > 0.05) {
       const c = lockCenter();
@@ -1318,14 +1213,6 @@
     if (type === "sand" && run.parts.some((p) => p.id.startsWith("slat") && (p.broken || p.hp / p.max < 0.75)) && Math.random() < dt * 8) spawnKind("sand");
     if (holding && Math.random() < dt * 18) burstAt(pointer.x ? pointer : lockCenter(), 1, "#ffd9a0", 80);
 
-    if (run.started && !cardState[0].hot && performance.now() > nextEventAt && nextEventAt) rollEvent();
-    if (run.started && !cardState[0].hot && performance.now() - lastFlavorAt > 18000) {
-      cardState[0].body = D.FLAVOR[Math.floor(Math.random() * D.FLAVOR.length)];
-      cardState[0].time = "たった今";
-      lastFlavorAt = performance.now();
-      cardsDirty = true;
-    }
-
     drawParticles(dt);
     syncLock();
     hudT += dt;
@@ -1333,7 +1220,6 @@
       paintHud();
       hudT = 0;
     }
-    if (cardsDirty) renderCards();
     if (shopOpen && sheetDirty && !sheetHold) {
       renderSheet();
       hydrateCodex();
@@ -1360,32 +1246,54 @@
     const offline = load();
     pickMut = run.mutator || "none";
     if (!run.parts.length || run.parts.some((p) => !(p.max > 0))) buildParts();
-    else recalc();
+    else {
+      recalc();
+      window.HScreen.build(run, run.layerMax, UI);
+    }
     if (meta.stats.clicks >= 3 && meta.tutorial < 1) meta.tutorial = 1;
     if (D.TOOLS.some((t) => (run.tools[t.id] || 0) > 0) && meta.tutorial < 2) meta.tutorial = 2;
+    window.HScreen.setAim("lock");
     mountLock();
-    if (!showSpec()) {
-      setCalendar();
-      if (run.clicks > 0) {
-        cardState[0].body = D.FLAVOR[run.clicks % D.FLAVOR.length];
-        cardState[0].time = "たった今";
-      }
-    }
-    renderCards();
     tickClock();
     syncSettings();
     updateHint();
     paintHud();
     resizeCanvas();
     if (offline > 8) applyOffline(offline);
-    if (!nextEventAt) nextEventAt = performance.now() + 24000;
-    lastFlavorAt = performance.now();
     requestAnimationFrame(frame);
   }
+
+  function bindUiTarget(def) {
+    const el = $(def.el);
+    if (!el) return;
+    el.addEventListener("pointerdown", (e) => {
+      if (shopOpen) return;
+      const p = window.HScreen.byId(def.id);
+      if (p && p.broken) return;
+      e.preventDefault();
+      window.HScreen.setAim(def.id);
+      holdTarget = def.id;
+      if (def.id === "clock") {
+        meta.stats.clock++;
+        window.HAudio.play("tick");
+        checkAch();
+      }
+      el.setPointerCapture(e.pointerId);
+      beginHold(e);
+    });
+    el.addEventListener("pointerup", (e) => {
+      pointer = relPoint(e);
+      endHold();
+    });
+    el.addEventListener("pointercancel", endHold);
+  }
+  UI.forEach(bindUiTarget);
 
   lockEl.addEventListener("pointerdown", (e) => {
     if (shopOpen) return;
     e.preventDefault();
+    window.HScreen.setAim("lock");
+    holdTarget = "lock";
     lockEl.setPointerCapture(e.pointerId);
     beginHold(e);
   });
@@ -1396,35 +1304,12 @@
   lockEl.addEventListener("pointercancel", endHold);
   lockEl.addEventListener("contextmenu", (e) => e.preventDefault());
 
-  $("flashlight").addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    onFlash();
-  });
-  $("camera").addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    onCamera();
-  });
   toolsBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     window.HAudio.unlock();
     toggleShop();
   });
   $("scrim").addEventListener("pointerdown", () => closeShop());
-  $("clock_hero").addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    meta.stats.clock++;
-    window.HAudio.play("tick");
-    checkAch();
-  });
-
-  $("cards").addEventListener("pointerdown", (e) => {
-    const b = e.target.closest("[data-card]");
-    if (!b) return;
-    const c = cardState[Number(b.dataset.card)];
-    if (!c) return;
-    if (c.kind === "gold") claimGold();
-    else if (c.kind === "alarm") acceptAlarm();
-  });
 
   $("tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
@@ -1514,9 +1399,13 @@
       if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
       e.preventDefault();
       if (!holding && !shopOpen) beginHold();
-    } else if (e.code === "KeyF") onFlash();
-    else if (e.code === "KeyC") onCamera();
-    else if (e.code === "KeyE") toggleShop();
+    } else if (e.code === "KeyF") {
+      window.HScreen.setAim("flash");
+      holdTarget = "flash";
+    } else if (e.code === "KeyC") {
+      window.HScreen.setAim("camera");
+      holdTarget = "camera";
+    } else if (e.code === "KeyE") toggleShop();
     else if (e.code === "Escape" && shopOpen) closeShop();
   });
   window.addEventListener("keyup", (e) => {

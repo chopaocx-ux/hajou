@@ -99,6 +99,47 @@ window.HAudio = (function () {
       tone(980, 0.05, "sine", 0.04);
     } else if (kind === "tick") {
       tone(520, 0.03, "sine", 0.03);
+    } else if (kind === "ui") {
+      noise(0.08, 0.45, 520 + Math.random() * 120, 1);
+      tone(880, 0.06, "square", 0.03, 0.5);
+    } else if (kind === "w_driver") {
+      tone(220, 0.04, "square", 0.05, 0.4);
+      noise(0.05, 0.5, 300, 0.8);
+    } else if (kind === "w_bar") {
+      noise(0.04, 0.6, 900, 0.5);
+      tone(120, 0.07, "sawtooth", 0.04, 1.8);
+    } else if (kind === "w_hammer") {
+      noise(0.1, 0.7, 160, 0.4);
+      tone(80, 0.12, "triangle", 0.07, 0.45);
+    } else if (kind === "w_wedge") {
+      noise(0.08, 0.55, 240, 0.6);
+      tone(140, 0.1, "sawtooth", 0.05, 0.6);
+    } else if (kind === "w_drill") {
+      tone(180, 0.14, "sawtooth", 0.04);
+      noise(0.14, 0.35, 420, 1.2);
+    } else if (kind === "w_jack") {
+      noise(0.12, 0.5, 90, 0.3);
+      tone(60, 0.18, "triangle", 0.06, 1.2);
+    } else if (kind === "w_press") {
+      noise(0.16, 0.65, 70, 0.2);
+      tone(50, 0.2, "sine", 0.07, 0.7);
+    } else if (kind === "w_torch") {
+      noise(0.1, 0.5, 600, 0.9);
+      tone(400, 0.08, "sawtooth", 0.04, 1.6);
+    } else if (kind === "w_ram") {
+      noise(0.18, 0.8, 120, 0.35);
+      tone(55, 0.22, "triangle", 0.08, 0.5);
+    } else if (kind === "w_line") {
+      noise(0.08, 0.4, 320, 0.7);
+      tone(200, 0.06, "square", 0.03, 0.55);
+      tone(260, 0.06, "square", 0.03, 0.55);
+    } else if (kind === "w_fork") {
+      tone(440, 0.12, "sine", 0.05);
+      tone(660, 0.1, "sine", 0.04, 1.2);
+    } else if (kind === "w_crew") {
+      noise(0.2, 0.75, 100, 0.25);
+      tone(70, 0.15, "sawtooth", 0.06, 0.4);
+      tone(40, 0.25, "triangle", 0.05);
     }
   }
 

@@ -23,7 +23,104 @@ html, body {
 }
 button, input { font-family: inherit; color: inherit; }
 button { cursor: pointer; appearance: none; -webkit-appearance: none; }
-#lock, #clock_hero, .shortcut, .tool-btn, .card { min-width: 0; min-height: 0; }
+#lock, #clock_hero, .shortcut, .tool-btn, .card, .ui-target { min-width: 0; min-height: 0; }
+
+.ui-target {
+  position: relative;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ui-target .ui-hp {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(0,0,0,.35);
+  pointer-events: none;
+  display: block;
+}
+.ui-target .ui-hp::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: calc(var(--uhp, 1) * 100%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--hot), #ffd0a8);
+  transition: width .08s linear;
+}
+.ui-target.ui-hit { animation: uihit .12s ease-out; filter: brightness(1.35); }
+.ui-target.ui-weak { animation: uiweak 1.2s ease-in-out infinite; }
+.ui-target.ui-broken {
+  opacity: .35;
+  filter: grayscale(.85) brightness(.7);
+  pointer-events: none;
+}
+.ui-target.ui-broken .card-body,
+.ui-target.ui-broken .time,
+.ui-target.ui-broken .date { visibility: hidden; }
+.ui-target.ui-broken::after {
+  content: "壊れた";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(11px, 1.5cqh, 13px);
+  letter-spacing: .12em;
+  color: rgba(255,255,255,.75);
+  text-shadow: 0 2px 8px #000;
+}
+#uiNotifLabel.ui-broken::after { content: "欠けた"; font-size: 10px; }
+#clock_hero.ui-broken::after { content: "止まった"; }
+#uiSignal.ui-broken::after, #uiBattery.ui-broken::after { content: "×"; inset: auto; right: 0; top: 0; width: 1.2em; height: 1.2em; }
+@keyframes uihit { 50% { transform: scale(.97); } }
+@keyframes uiweak { 50% { filter: brightness(1.2); } }
+
+#wfxLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  overflow: hidden;
+}
+.wfx {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  background: center/contain no-repeat;
+  background-size: contain;
+  image-rendering: pixelated;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 6px rgba(255,255,255,.35));
+  opacity: .92;
+  animation: wfxpop .5s ease-out forwards;
+}
+@keyframes wfxpop {
+  from { transform: scale(.4) rotate(-8deg); opacity: 0; }
+  30% { opacity: 1; }
+  to { transform: scale(1.15) rotate(6deg); opacity: 0; }
+}
+.wfx-driver { background-image: radial-gradient(circle, #9ef 0%, transparent 65%); box-shadow: 0 0 18px #5ef8; }
+.wfx-bar { background-image: linear-gradient(90deg, transparent, #f6a 40%, transparent); }
+.wfx-hammer { background-image: radial-gradient(circle at 50% 80%, #fa5 0%, transparent 60%); }
+.wfx-wedge { background-image: linear-gradient(135deg, transparent 40%, #9f8 50%, transparent 60%); }
+.wfx-drill { background-image: repeating-conic-gradient(#fc8 0 12deg, transparent 12deg 24deg); border-radius: 50%; }
+.wfx-jack { background-image: linear-gradient(180deg, transparent, #f84 50%, transparent); }
+.wfx-press { background-image: linear-gradient(180deg, #fff4 0%, #88a 50%, transparent); }
+.wfx-torch { background-image: radial-gradient(circle at 50% 60%, #f80, #f40 35%, transparent 70%); }
+.wfx-ram { background-image: radial-gradient(ellipse 80% 50% at 50% 50%, #fff6, transparent); }
+.wfx-line { background-image: repeating-linear-gradient(90deg, #8af 0 4px, transparent 4px 8px); }
+.wfx-fork { background-image: radial-gradient(circle, #d8f 0%, transparent 70%); animation: wfxpop .5s ease-out forwards, wfxring .5s linear; }
+.wfx-crew { background-image: radial-gradient(circle, #f44 0%, #fa0 25%, transparent 65%); width: 72px; height: 72px; margin: -36px 0 0 -36px; }
+@keyframes wfxring { to { transform: scale(1.4); } }
+
+.weapon-ico-wrap { display: grid; place-items: center; width: 100%; height: 100%; }
+.weapon-ico-wrap img.weapon-ico { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.weapon-ico-wrap img.broken { display: none; }
+.weapon-ico-wrap svg { width: 100%; height: 100%; display: none; }
+.weapon-ico-wrap img.broken + svg { display: block; }
 
 .desk {
   min-height: 100dvh;
@@ -180,7 +277,16 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   letter-spacing: .04em;
   font-variant-numeric: tabular-nums;
 }
-.stat-left, .stat-right { display: flex; align-items: center; gap: .45em; }
+.stat-left, .stat-right {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  color: inherit;
+  font: inherit;
+}
 .sig, .batt-ico { height: 1.05em; width: auto; display: block; }
 #battPct.low { color: var(--hot); }
 #battPct.mid { color: var(--gold); }
@@ -361,20 +467,21 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   flex-direction: column;
   justify-content: flex-end;
   gap: 6px;
-  pointer-events: none;
 }
 .notifs-label {
   font-size: clamp(10px, 1.35cqh, 12px);
   letter-spacing: .14em;
   color: rgba(255,255,255,.72);
-  padding-left: 6px;
+  padding: 4px 6px;
+  text-align: left;
+  background: none;
+  border: 0;
 }
 #cards {
   display: flex;
   flex-direction: column;
   gap: 6px;
   max-height: 48%;
-  pointer-events: auto;
 }
 .card {
   display: grid;
@@ -402,16 +509,6 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   text-overflow: ellipsis;
 }
 .card time { font-size: 10px; opacity: .66; white-space: nowrap; }
-.card.hot {
-  background: linear-gradient(180deg, rgba(255, 214, 120, .42), rgba(255,255,255,.14));
-  border-color: rgba(255, 220, 140, .7);
-  animation: goldpulse 1.1s ease-in-out infinite;
-}
-.card.alarm {
-  background: linear-gradient(180deg, rgba(255, 90, 60, .4), rgba(255,255,255,.12));
-  border-color: rgba(255, 140, 110, .7);
-}
-@keyframes goldpulse { 50% { filter: brightness(1.15); } }
 .card:active { transform: scale(.985); }
 .card.in { animation: cardin .35s cubic-bezier(.2,1,.3,1); }
 @keyframes cardin {
@@ -440,18 +537,13 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
 #flashlight { left: 10%; }
 #camera { left: 72%; }
 #flashlight svg, #camera svg { width: 46%; height: 46%; }
-#flashlight.on {
+#flashlight.lit {
   opacity: 1;
   background: #ffe7a8;
   color: #241c0e;
 }
-.shortcut .cd {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: conic-gradient(rgba(0,0,0,.55) calc(var(--cd, 0) * 1turn), transparent 0);
-  pointer-events: none;
-}
+.screen.aim-ui #lock { filter: brightness(.88); }
+.screen.aim-lock .ui-target:not(#lock) { filter: brightness(.92); }
 .shortcut:active { transform: scale(.94); }
 .shortcut.deny { animation: deny .28s linear; }
 @keyframes deny {

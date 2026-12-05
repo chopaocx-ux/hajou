@@ -534,6 +534,7 @@ window.HLocks = (function () {
   }
 
   function icon(toolId) {
+    if (window.HWeapons && window.HWeapons.icon) return window.HWeapons.icon(toolId);
     const paths = {
       driver: `<rect x="28" y="6" width="8" height="28" rx="2"/><path d="M30 34 h4 l8 22 h-20 z"/>`,
       bar: `<path d="M10 40 L40 8 l8 8 L18 48 z"/><rect x="34" y="30" width="22" height="8" rx="2" transform="rotate(-40 40 34)"/>`,
