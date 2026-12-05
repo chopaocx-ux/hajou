@@ -1763,7 +1763,7 @@
       $("optPanel").hidden = true;
       return;
     }
-    if (e.target.closest("#optPanel, #toolsBtn, #sheet, #scrim")) return;
+    if (e.target.closest("#optPanel, #optVol, .vol-box, #toolsBtn, #sheet, #scrim")) return;
     if (run.ended || shopOpen) return;
     if (e.target.closest("#lock")) return;
     const ui = e.target.closest(".ui-target");
@@ -1837,12 +1837,17 @@
     }
   });
 
-  $("optVol").addEventListener("input", () => {
-    meta.settings.volume = Number($("optVol").value) / 100;
-    $("volPct").textContent = $("optVol").value + "%";
+  function setVolFromSlider() {
+    const pct = Number($("optVol").value);
+    if (!isFinite(pct)) return;
+    meta.settings.volume = Math.max(0, Math.min(1, pct / 100));
+    $("volPct").textContent = Math.round(pct) + "%";
+    window.HAudio.unlock();
     window.HAudio.setVolume(meta.settings.volume);
-  });
+  }
+  $("optVol").addEventListener("input", setVolFromSlider);
   $("optVol").addEventListener("change", () => {
+    setVolFromSlider();
     save();
   });
   $("optSfx").addEventListener("click", () => {

@@ -17,14 +17,30 @@ window.HAudio = (function () {
   const clipNodes = {};
   let ctx = null;
   let master = null;
+  let synthGain = null;
+  let clipGain = null;
   let noiseBuf = null;
   let enabled = true;
   let volume = 0.8;
 
   function applyVolume() {
     const v = Math.max(0, Math.min(1, volume));
-    if (master) master.gain.value = 0.525 * v;
-    Object.keys(clipNodes).forEach((k) => { clipNodes[k].volume = v; });
+    if (master && ctx) master.gain.setValueAtTime(v, ctx.currentTime);
+    Object.keys(clipNodes).forEach((k) => {
+      if (!clipNodes[k]._wired) clipNodes[k].volume = v;
+    });
+  }
+
+  function wireClip(a) {
+    if (a._wired) return;
+    try {
+      if (!ac() || !clipGain) throw new Error("audio");
+      ctx.createMediaElementSource(a).connect(clipGain);
+      a._wired = true;
+      a.volume = 1;
+    } catch (e) {
+      a.volume = Math.max(0, Math.min(1, volume));
+    }
   }
 
   function playClip(kind) {
@@ -34,9 +50,10 @@ window.HAudio = (function () {
     if (!a) {
       a = new Audio(src);
       a.preload = "auto";
+      a.volume = 1;
       clipNodes[kind] = a;
     }
-    a.volume = volume;
+    wireClip(a);
     try { a.currentTime = 0; } catch (e) { /* まだ読めていない */ }
     const pending = a.play();
     if (pending && pending.catch) pending.catch(() => {});
@@ -49,6 +66,12 @@ window.HAudio = (function () {
     if (!ctx) {
       ctx = new AC();
       master = ctx.createGain();
+      synthGain = ctx.createGain();
+      synthGain.gain.value = 0.5;
+      clipGain = ctx.createGain();
+      clipGain.gain.value = 1;
+      synthGain.connect(master);
+      clipGain.connect(master);
       master.connect(ctx.destination);
       applyVolume();
       const len = ctx.sampleRate;
@@ -62,7 +85,7 @@ window.HAudio = (function () {
 
   function envGain(t, dur, peak) {
     const g = ctx.createGain();
-    g.connect(master);
+    g.connect(synthGain || master);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
