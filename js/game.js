@@ -87,7 +87,7 @@
       tree: {},
       achievements: {},
       codex: {},
-      settings: { sfx: true, shake: true, haptic: true },
+      settings: { sfx: true, shake: true, haptic: true, volume: 0.8 },
       tutorial: 0,
       play: 0,
       stats: {
@@ -1619,10 +1619,16 @@
   }
 
   function syncSettings() {
+    if (typeof meta.settings.volume !== "number" || !isFinite(meta.settings.volume)) meta.settings.volume = 0.8;
+    meta.settings.volume = Math.max(0, Math.min(1, meta.settings.volume));
+    const pct = Math.round(meta.settings.volume * 100);
     $("optSfx").classList.toggle("on", meta.settings.sfx);
     $("optShake").classList.toggle("on", meta.settings.shake);
     $("optHaptic").classList.toggle("on", meta.settings.haptic);
+    $("optVol").value = String(pct);
+    $("volPct").textContent = pct + "%";
     window.HAudio.setOn(meta.settings.sfx);
+    window.HAudio.setVolume(meta.settings.volume);
   }
 
   function beginHold(e) {
@@ -1831,6 +1837,14 @@
     }
   });
 
+  $("optVol").addEventListener("input", () => {
+    meta.settings.volume = Number($("optVol").value) / 100;
+    $("volPct").textContent = $("optVol").value + "%";
+    window.HAudio.setVolume(meta.settings.volume);
+  });
+  $("optVol").addEventListener("change", () => {
+    save();
+  });
   $("optSfx").addEventListener("click", () => {
     meta.settings.sfx = !meta.settings.sfx;
     syncSettings();

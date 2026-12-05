@@ -19,6 +19,13 @@ window.HAudio = (function () {
   let master = null;
   let noiseBuf = null;
   let enabled = true;
+  let volume = 0.8;
+
+  function applyVolume() {
+    const v = Math.max(0, Math.min(1, volume));
+    if (master) master.gain.value = 0.525 * v;
+    Object.keys(clipNodes).forEach((k) => { clipNodes[k].volume = v; });
+  }
 
   function playClip(kind) {
     const src = CLIPS[kind];
@@ -29,7 +36,7 @@ window.HAudio = (function () {
       a.preload = "auto";
       clipNodes[kind] = a;
     }
-    a.volume = 0.82;
+    a.volume = volume;
     try { a.currentTime = 0; } catch (e) { /* まだ読めていない */ }
     const pending = a.play();
     if (pending && pending.catch) pending.catch(() => {});
@@ -42,8 +49,8 @@ window.HAudio = (function () {
     if (!ctx) {
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.42;
       master.connect(ctx.destination);
+      applyVolume();
       const len = ctx.sampleRate;
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -184,6 +191,12 @@ window.HAudio = (function () {
   return {
     unlock: ac,
     setOn(v) { enabled = !!v; },
+    setVolume(v) {
+      const n = Number(v);
+      if (!isFinite(n)) return;
+      volume = Math.max(0, Math.min(1, n));
+      applyVolume();
+    },
     play,
   };
 })();

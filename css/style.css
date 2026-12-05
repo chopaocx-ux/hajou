@@ -637,7 +637,7 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 7.6em;
+  width: 11em;
   padding: 8px;
   border-radius: 16px;
   background: rgba(16, 20, 30, .9);
@@ -656,6 +656,23 @@ button { cursor: pointer; appearance: none; -webkit-appearance: none; }
   letter-spacing: .08em;
 }
 .opt-panel button.on { background: rgba(255,255,255,.28); }
+.opt-panel .vol {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  align-items: center;
+  color: #fff;
+  font-size: 12px;
+  letter-spacing: .08em;
+  padding: 2px 4px 0;
+}
+.opt-panel .vol b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.opt-panel .vol input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: #ffd78a;
+}
 
 .scrim {
   display: none;
